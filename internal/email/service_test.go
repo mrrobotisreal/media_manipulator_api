@@ -394,3 +394,17 @@ func TestRunDigestOnceDedupesWindowAndSkipsEmptyRecipients(t *testing.T) {
 		t.Errorf("next window should send: %d", snd.count())
 	}
 }
+
+// MA58: a push-only job (a Darkroom render) never emails, even when opted in.
+func TestAIJobFinishedSkipsPushOnly(t *testing.T) {
+	st := newFakeStore()
+	st.users["u1"] = verified("u1")
+	st.prefs["u1"] = [2]bool{true, true}
+	snd := &fakeSender{}
+	svc, _ := newSvc(st, snd)
+	svc.AIJobFinished(models.JobFinished{UserID: "u1", JobID: "job-1", Tool: "studio_export", PushOnly: true})
+	svc.Wait()
+	if snd.count() != 0 {
+		t.Fatal("push-only job emailed")
+	}
+}

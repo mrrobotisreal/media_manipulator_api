@@ -21,7 +21,8 @@ const (
 	EmailPollQuietWindow = 60 * time.Second
 )
 
-// JobFinishedNotifier receives long, unwatched AI jobs. Implemented by
+// JobFinishedNotifier receives long, unwatched AI jobs (and, since MA58, the
+// push-only tools with JobFinished.PushOnly set). Implemented by
 // *push.Notifier (MA23, which wraps) and *email.Service; it must return
 // immediately (it runs its work in a goroutine).
 type JobFinishedNotifier interface {
@@ -83,6 +84,19 @@ var aiTools = map[string]struct{}{
 	"photo_heal": {},
 }
 
+// pushOnlyTools (MA58) are everyday (non-AI) jobs long enough that a phone
+// user leaves the app while they run: a long, unwatched one is pushed to the
+// owner's devices with models.JobFinished.PushOnly, so it never falls back to
+// the "your AI job finished" email (web-only users get nothing).
+var pushOnlyTools = map[string]struct{}{
+	"studio_export": {}, // a Darkroom render started from the phone or the web
+}
+
+func toolIsPushOnly(tool string) bool {
+	_, ok := pushOnlyTools[tool]
+	return ok
+}
+
 func toolIsAI(tool string) bool {
 	if _, ok := aiTools[tool]; ok {
 		return true
@@ -124,7 +138,9 @@ func (jm *JobManager) maybeNotifyFinished(jobID string, status models.JobStatus,
 	if already || !hasOwner || owner.UserID == "" {
 		return
 	}
-	if !optsAI && !(hasFacts && toolIsAI(fctx.facts.Tool)) {
+	isAI := optsAI || (hasFacts && toolIsAI(fctx.facts.Tool))
+	pushOnly := !isAI && hasFacts && toolIsPushOnly(fctx.facts.Tool)
+	if !isAI && !pushOnly {
 		return
 	}
 	jm.mu.RLock()
@@ -153,6 +169,6 @@ func (jm *JobManager) maybeNotifyFinished(jobID string, status models.JobStatus,
 	}
 	n.AIJobFinished(models.JobFinished{
 		UserID: owner.UserID, JobID: jobID, Tool: tool, Failed: status == models.StatusFailed,
-		VisitorID: owner.VisitorID, SessionID: owner.SessionID,
+		VisitorID: owner.VisitorID, SessionID: owner.SessionID, PushOnly: pushOnly,
 	})
 }

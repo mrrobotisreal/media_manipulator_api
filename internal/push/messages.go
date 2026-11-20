@@ -18,15 +18,22 @@ import (
 type localeText struct {
 	CompletedTitle, CompletedBody, FailedTitle, FailedBody, GenericTool string
 	Tools                                                               map[string]string
+	// CompletedTitles overrides CompletedTitle for one tool (MA58:
+	// studio_export, "Your Darkroom export is ready").
+	CompletedTitles map[string]string
 }
 
-// ToolIDs are the JobFacts.Tool values that may notify (AI jobs, > 120 s).
+// ToolIDs are the JobFacts.Tool values that may notify (AI jobs, > 120 s; and
+// the push-only studio_export since MA58).
 var ToolIDs = []string{
 	"ai_upscale", "ai_remove_background", "ai_face_privacy", "ai_redact_text", "ai_remove_object",
 	"ai_clean_voice", "ai_remove_background_noise", "ai_isolate_vocals", "ai_remove_vocals",
 	"ai_frame_interpolation", "transcribe", "image_restore", "video_restore", "document_scan",
-	"video_summary", "caption_translator",
+	"video_summary", "caption_translator", "studio_export",
 }
+
+// TitledToolIDs have their own completed title in every locale (MA58).
+var TitledToolIDs = []string{"studio_export"}
 
 const toolPlaceholder = "{{tool}}"
 
@@ -45,7 +52,9 @@ var englishText = localeText{
 		"transcribe": "Transcription", "image_restore": "Photo Restore",
 		"video_restore": "Video Restore", "document_scan": "Document Scan",
 		"video_summary": "Video Summary", "caption_translator": "Caption Translator",
+		"studio_export": "Darkroom export",
 	},
+	CompletedTitles: map[string]string{"studio_export": "Your Darkroom export is ready"},
 }
 
 // messageTable returns the text set for a locale ("" or unknown = en-us).
@@ -69,6 +78,9 @@ func Compose(locale, tool, jobID string, failed bool) Message {
 		name = n
 	}
 	status, title, body := "completed", t.CompletedTitle, t.CompletedBody
+	if own, ok := t.CompletedTitles[tool]; ok && own != "" {
+		title = own
+	}
 	if failed {
 		status, title, body = "failed", t.FailedTitle, t.FailedBody
 	}

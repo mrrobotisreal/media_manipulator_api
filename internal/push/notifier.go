@@ -44,7 +44,9 @@ type Counters interface {
 //
 //	push_job_finished on and >= 1 token accepted -> push only (no email);
 //	otherwise                                    -> the email notifier, which
-//	                                                applies emailAiJobFinished.
+//	                                                applies emailAiJobFinished;
+//	                                                except a PushOnly job (MA58,
+//	                                                studio_export), which stops.
 type Notifier struct {
 	Sender   Sender
 	Store    Store
@@ -89,7 +91,8 @@ func (n *Notifier) AIJobFinished(j models.JobFinished) {
 			}()
 			accepted = n.push(j)
 		}()
-		if !accepted && n.Next != nil {
+		// MA58: a push-only job (a Darkroom render) never falls back to email.
+		if !accepted && n.Next != nil && !j.PushOnly {
 			func() {
 				defer func() { _ = recover() }()
 				n.Next.AIJobFinished(j)

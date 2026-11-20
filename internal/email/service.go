@@ -269,7 +269,9 @@ func (s *Service) AccountDeleted(u *models.User) {
 // owner's opt-in. One email per job: the job id is the dedupe key.
 func (s *Service) AIJobFinished(n models.JobFinished) {
 	userID, jobID, failed := n.UserID, n.JobID, n.Failed
-	if s == nil || userID == "" || jobID == "" {
+	// MA58: push-only jobs (a Darkroom render) never email, also when push is
+	// off and this service is the notifier itself.
+	if s == nil || userID == "" || jobID == "" || n.PushOnly {
 		return
 	}
 	if !s.enabled() {

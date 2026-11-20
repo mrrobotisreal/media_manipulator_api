@@ -339,3 +339,77 @@ func TestNotifierSurvivesPanicAndStoreErrors(t *testing.T) {
 	var nilN *Notifier
 	nilN.AIJobFinished(job) // must not panic
 }
+
+// MA58: a push-only job (a long Darkroom render) is pushed with its own title.
+func TestNotifierPushOnlyStudioExportSent(t *testing.T) {
+	r := newRig(tok("a", "android"))
+	r.store.user.Locale = ""
+	j := job
+	j.Tool, j.PushOnly = "studio_export", true
+	r.run(j)
+	calls := r.sender.Calls()
+	if len(calls) != 1 || len(r.next.calls) != 0 {
+		t.Fatalf("push=%d email=%d, want 1/0", len(calls), len(r.next.calls))
+	}
+	m := calls[0].Msg
+	if m.Title != "Your Darkroom export is ready" || m.Body != "Darkroom export finished. Tap to open." {
+		t.Errorf("text: %q / %q", m.Title, m.Body)
+	}
+	if m.Data["tool"] != "studio_export" || m.Data["url"] != "mediamanipulator://job/job-1" {
+		t.Errorf("data: %v", m.Data)
+	}
+}
+
+// MA58 decision 4 (push-only): with no accepting device a push-only job never
+// reaches the email notifier; an AI job still falls back exactly as before.
+func TestNotifierPushOnlyNeverEmails(t *testing.T) {
+	j := job
+	j.Tool, j.PushOnly = "studio_export", true
+	cases := map[string]func(r *rig){
+		"no tokens":  func(r *rig) { r.store.tokens = nil },
+		"push off":   func(r *rig) { r.store.pref = false },
+		"all failed": func(r *rig) { r.sender.Codes = map[string]string{"a": ErrFailed} },
+		"store err":  func(r *rig) { r.store.err = errors.New("db down") },
+		"send error": func(r *rig) { r.sender.Err = errors.New("permission denied") },
+	}
+	for name, setup := range cases {
+		r := newRig(tok("a", "android"))
+		setup(r)
+		r.run(j)
+		if len(r.next.calls) != 0 {
+			t.Errorf("%s: push-only job emailed: %v", name, r.next.calls)
+		}
+		ai := newRig(tok("a", "android"))
+		setup(ai)
+		ai.run(job)
+		if len(ai.next.calls) != 1 {
+			t.Errorf("%s: AI job email fallback changed: %d calls", name, len(ai.next.calls))
+		}
+	}
+}
+
+// Every locale has its own Darkroom export title, and AI tools keep the generic one.
+func TestStudioExportTitleAllLocales(t *testing.T) {
+	seen := map[string]string{}
+	for _, loc := range email.Locales {
+		for _, id := range TitledToolIDs {
+			m := Compose(loc, id, "j", false)
+			if strings.TrimSpace(m.Title) == "" || placeholderRe.MatchString(m.Title) || !strings.Contains(m.Title, "Darkroom") {
+				t.Errorf("%s/%s title %q", loc, id, m.Title)
+			}
+			if loc != email.DefaultLocale && m.Title == "Your Darkroom export is ready" {
+				t.Errorf("%s/%s title is the English one", loc, id)
+			}
+			if prev, dup := seen[m.Title]; dup && !(strings.HasPrefix(prev, "es-") && strings.HasPrefix(loc, "es-")) {
+				t.Errorf("%s shares title %q with %s", loc, m.Title, prev)
+			}
+			seen[m.Title] = loc
+			if f := Compose(loc, id, "j", true); f.Title != messageTable(loc).FailedTitle {
+				t.Errorf("%s/%s failed title %q, want the generic failure title", loc, id, f.Title)
+			}
+		}
+		if m := Compose(loc, "ai_upscale", "j", false); m.Title != messageTable(loc).CompletedTitle {
+			t.Errorf("%s: AI title changed to %q", loc, m.Title)
+		}
+	}
+}
