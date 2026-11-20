@@ -25,7 +25,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "Сканування документів",
 			"video_summary":              "Підсумок відео",
 			"caption_translator":         "Перекладач субтитрів",
+			"studio_export":              "Експорт Darkroom",
 		},
+		CompletedTitles: map[string]string{"studio_export": "Ваш експорт Darkroom готовий"},
 	},
 	"ru-ru": {
 		CompletedTitle: "Ваш результат готов",
@@ -50,7 +52,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "Сканирование документов",
 			"video_summary":              "Краткое содержание видео",
 			"caption_translator":         "Переводчик субтитров",
+			"studio_export":              "Экспорт Darkroom",
 		},
+		CompletedTitles: map[string]string{"studio_export": "Ваш экспорт Darkroom готов"},
 	},
 	"he-il": {
 		CompletedTitle: "התוצאה שלך מוכנה",
@@ -75,7 +79,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "סריקת מסמכים",
 			"video_summary":              "סיכום וידאו",
 			"caption_translator":         "מתרגם כתוביות",
+			"studio_export":              "ייצוא Darkroom",
 		},
+		CompletedTitles: map[string]string{"studio_export": "הייצוא שלך מ-Darkroom מוכן"},
 	},
 	"de-de": {
 		CompletedTitle: "Dein Ergebnis ist fertig",
@@ -100,7 +106,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "Dokumentenscan",
 			"video_summary":              "Video-Zusammenfassung",
 			"caption_translator":         "Untertitel-Übersetzer",
+			"studio_export":              "Darkroom-Export",
 		},
+		CompletedTitles: map[string]string{"studio_export": "Dein Darkroom-Export ist fertig"},
 	},
 	"es-es": {
 		CompletedTitle: "Tu resultado está listo",
@@ -125,7 +133,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "Escaneo de documentos",
 			"video_summary":              "Resumen de vídeo",
 			"caption_translator":         "Traductor de subtítulos",
+			"studio_export":              "Exportación de Darkroom",
 		},
+		CompletedTitles: map[string]string{"studio_export": "Tu exportación de Darkroom está lista"},
 	},
 	"es-mx": {
 		CompletedTitle: "Tu resultado está listo",
@@ -150,7 +160,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "Escaneo de documentos",
 			"video_summary":              "Resumen de video",
 			"caption_translator":         "Traductor de subtítulos",
+			"studio_export":              "Exportación de Darkroom",
 		},
+		CompletedTitles: map[string]string{"studio_export": "Tu exportación de Darkroom está lista"},
 	},
 	"fr-fr": {
 		CompletedTitle: "Votre résultat est prêt",
@@ -175,7 +187,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "Numérisation de documents",
 			"video_summary":              "Résumé vidéo",
 			"caption_translator":         "Traducteur de sous-titres",
+			"studio_export":              "Export Darkroom",
 		},
+		CompletedTitles: map[string]string{"studio_export": "Votre export Darkroom est prêt"},
 	},
 	"it-it": {
 		CompletedTitle: "Il tuo risultato è pronto",
@@ -200,7 +214,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "Scansione documenti",
 			"video_summary":              "Riassunto video",
 			"caption_translator":         "Traduttore di sottotitoli",
+			"studio_export":              "Esportazione Darkroom",
 		},
+		CompletedTitles: map[string]string{"studio_export": "La tua esportazione Darkroom è pronta"},
 	},
 	"ja-jp": {
 		CompletedTitle: "結果の準備ができました",
@@ -225,7 +241,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "書類スキャン",
 			"video_summary":              "動画の要約",
 			"caption_translator":         "字幕翻訳",
+			"studio_export":              "Darkroomの書き出し",
 		},
+		CompletedTitles: map[string]string{"studio_export": "Darkroomの書き出しの準備ができました"},
 	},
 	"zh-cn": {
 		CompletedTitle: "您的结果已就绪",
@@ -250,7 +268,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "文档扫描",
 			"video_summary":              "视频摘要",
 			"caption_translator":         "字幕翻译",
+			"studio_export":              "Darkroom 导出",
 		},
+		CompletedTitles: map[string]string{"studio_export": "您的 Darkroom 导出已就绪"},
 	},
 	"zh-tw": {
 		CompletedTitle: "您的結果已準備好",
@@ -275,7 +295,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "文件掃描",
 			"video_summary":              "影片摘要",
 			"caption_translator":         "字幕翻譯",
+			"studio_export":              "Darkroom 匯出",
 		},
+		CompletedTitles: map[string]string{"studio_export": "您的 Darkroom 匯出已準備好"},
 	},
 	"ko-kr": {
 		CompletedTitle: "결과가 준비되었습니다",
@@ -300,7 +322,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "문서 스캔",
 			"video_summary":              "영상 요약",
 			"caption_translator":         "자막 번역",
+			"studio_export":              "Darkroom 내보내기",
 		},
+		CompletedTitles: map[string]string{"studio_export": "Darkroom 내보내기가 준비되었습니다"},
 	},
 	"ar-sa": {
 		CompletedTitle: "نتيجتك جاهزة",
@@ -325,7 +349,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "مسح المستندات",
 			"video_summary":              "ملخص الفيديو",
 			"caption_translator":         "مترجم الترجمات",
+			"studio_export":              "تصدير Darkroom",
 		},
+		CompletedTitles: map[string]string{"studio_export": "تصدير Darkroom الخاص بك جاهز"},
 	},
 	"hi-in": {
 		CompletedTitle: "आपका परिणाम तैयार है",
@@ -350,7 +376,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "दस्तावेज़ स्कैन",
 			"video_summary":              "वीडियो सारांश",
 			"caption_translator":         "कैप्शन अनुवादक",
+			"studio_export":              "Darkroom एक्सपोर्ट",
 		},
+		CompletedTitles: map[string]string{"studio_export": "आपका Darkroom एक्सपोर्ट तैयार है"},
 	},
 	"pt-pt": {
 		CompletedTitle: "O seu resultado está pronto",
@@ -375,7 +403,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "Digitalização de documentos",
 			"video_summary":              "Resumo de vídeo",
 			"caption_translator":         "Tradutor de legendas",
+			"studio_export":              "Exportação do Darkroom",
 		},
+		CompletedTitles: map[string]string{"studio_export": "A sua exportação do Darkroom está pronta"},
 	},
 	"pt-br": {
 		CompletedTitle: "Seu resultado está pronto",
@@ -400,7 +430,9 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "Digitalização de documentos",
 			"video_summary":              "Resumo de vídeo",
 			"caption_translator":         "Tradutor de legendas",
+			"studio_export":              "Exportação do Darkroom",
 		},
+		CompletedTitles: map[string]string{"studio_export": "Sua exportação do Darkroom está pronta"},
 	},
 	"vi-vn": {
 		CompletedTitle: "Kết quả của bạn đã sẵn sàng",
@@ -425,6 +457,8 @@ var translatedMessages = map[string]localeText{
 			"document_scan":              "Quét tài liệu",
 			"video_summary":              "Tóm tắt video",
 			"caption_translator":         "Dịch phụ đề",
+			"studio_export":              "Xuất Darkroom",
 		},
+		CompletedTitles: map[string]string{"studio_export": "Bản xuất Darkroom của bạn đã sẵn sàng"},
 	},
 }

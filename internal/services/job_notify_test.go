@@ -145,3 +145,32 @@ func TestNotifyLongPhotoHeal(t *testing.T) {
 		t.Fatalf("short heal or export notified: %d", n.count())
 	}
 }
+
+// MA58: a long, unwatched Darkroom render notifies with PushOnly set (so the
+// push notifier never falls back to email); AI jobs keep PushOnly false, and a
+// short or watched render does not notify at all.
+func TestNotifyLongStudioExportPushOnly(t *testing.T) {
+	jm := NewJobManager()
+	n := &recNotifier{}
+	jm.SetJobFinishedNotifier(n)
+	if toolIsAI("studio_export") || !toolIsPushOnly("studio_export") || toolIsPushOnly("photo_heal") {
+		t.Fatal("studio_export must be push-only and not AI")
+	}
+	id := finishedJob(t, jm, 3*time.Minute, signedIn, "studio_export", true)
+	if n.count() != 1 || n.last.Tool != "studio_export" || n.last.JobID != id || !n.last.PushOnly {
+		t.Fatalf("long render: notified %d with %+v", n.count(), n.last)
+	}
+	finishedJob(t, jm, 30*time.Second, signedIn, "studio_export", true) // short
+	watched := finishedJob(t, jm, 3*time.Minute, signedIn, "studio_export", false)
+	jm.touchPollAt(watched, time.Now().Add(-10*time.Second))
+	_ = jm.UpdateJobStatus(watched, models.StatusCompleted)
+	finishedJob(t, jm, 5*time.Minute, JobOwner{SessionID: "s"}, "studio_export", true) // anonymous
+	if n.count() != 1 {
+		t.Fatalf("short, watched or anonymous render notified: %d", n.count())
+	}
+	// AI jobs are unchanged: never PushOnly.
+	finishedJob(t, jm, 3*time.Minute, signedIn, "video_restore", true)
+	if n.count() != 2 || n.last.PushOnly {
+		t.Fatalf("AI job: count %d, PushOnly %v", n.count(), n.last.PushOnly)
+	}
+}
