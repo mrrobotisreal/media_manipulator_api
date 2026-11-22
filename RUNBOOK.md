@@ -1430,6 +1430,44 @@ Result: one `result.wav` per job (`ResultFile`). The image `lab-voice` needs `BU
 
 **Shared burst runtime.** `cmd/api/burst_runtime.go` `newBurstRuntime(cfg, pool, s3Client, prov, prefixes, drift, logging) *burstRuntime` returns the planner, remote executor, staging store, token holder and both ledgers when burst is `Configured()`, else nil. `startBurst` builds it and `cmd/api/lab_wiring.go` passes it to the Lab. MM127 session b reuses it for `NewBurstPlanner(...)` and `runGPUStep`.
 
+### 4.21 Monitor metrics (AA09)
+
+What the admin monitor reads from this API through the server's Prometheus (`localhost:9090` scrapes `localhost:59997/metrics` every 15 s; no Prometheus change needed). Design: `../docs/admin-app/design/API_OUTBOX_AND_METRICS.md` §1, ADR AA-0008. Every label is a closed set; no user id, file name or email is ever a label.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `JOBS_NORMAL_SECONDS` | unset (code defaults) | Optional per-family override of the normal job duration, `family=seconds,family=seconds` (for example `video=3600,ai=2400`). Defaults (`internal/services/job_family.go` `NormalJobSeconds`): image 120, video 1800, audio 600, ai 1800, metadata 60, studio 1800, vector 300, photo 300, voices 600, summary 1800, other 900. Malformed pairs, unknown families and values <= 0 are ignored with a WARN. Nothing to set for normal operation. |
+
+**Job family** (`services.JobFamily(tool, mediaKind)`, see `CONTEXT.md`): `studio_*` studio, `vector_*` vector, `photo_*` photo, `voice_*` voices, `video_summary` summary, `image_restore`/`video_restore`/`document_scan`/`caption_translator`/`transcribe`/`ai_*`/`lab_*` ai, `metadata_*`/`metadata`/`inspect_metadata` metadata; anything else by media kind (image/video/audio), else `other`. A job created without facts (no `RecordJobCreated`) is `other`.
+
+| Metric | Type | Labels | Meaning and source | Refresh |
+|---|---|---|---|---|
+| `mm_conversion_jobs_total` | counter | `family`, `status` (`completed`/`failed`) | Finished jobs, counted once per job in `JobManager.recordTransition` (guard `countedTerminal`). `cancelled` is reserved and never emitted. | on the event |
+| `mm_jobs_overdue` | gauge | `family` (all 11, 0 when none) | In-memory jobs in `processing` older than 3x the family's normal duration (age from `CreatedAt`). Read by `jobs.stuck`. | 30 s |
+| `mm_job_oldest_processing_seconds` | gauge | — | Age of the oldest in-memory `processing` job; 0 when none. | 30 s |
+| `mm_gpu_queue_depth` | gauge | `gpu="all"` | Callers parked in the shared GPU scheduler (`SharedGPUScheduler().Snapshot().Waiting`); 0 on a CPU-only host. | 30 s |
+| `mm_billing_webhook_unprocessed` | gauge | — | `SELECT count(*) FROM mm_billing_events WHERE processed_at IS NULL AND error IS NOT NULL`. Keeps its last value while the DB is unreachable. | 30 s |
+| `mm_billing_webhook_failures_total` | counter | `type` (the 6 handled Stripe types, else `other`) | `billing.Processor.Handle` got an error from processing (Stripe retries; a replay never counts). | on the event |
+| `mm_assistant_spend_usd` | gauge | `window="today"` | Medi spend today, UTC (`assistant.SpendCap.Spent`, its own 30 s DB cache plus reservations). | 30 s |
+| `mm_assistant_spend_cap_usd` | gauge | — | `ASSISTANT_DAILY_SPEND_CAP_USD` (10). | 30 s |
+| `mm_burst_spend_usd` | gauge | `window` (`today`/`month`) | Burst spend from `burst.Ledger.Spent` (settled + reservations). Absent with no database. | 30 s |
+| `mm_burst_spend_cap_usd` | gauge | `window` | `BURST_DAILY_SPEND_CAP_USD` (25) / `BURST_MONTHLY_SPEND_CAP_USD` (250). | 30 s |
+| `mm_burst_instance_oldest_seconds` | gauge | — | `max(now() - launched_at)` over `burst_runs` rows with `terminated_at IS NULL AND launched_at IS NOT NULL`; 0 when none. Frozen on DB error. | 30 s |
+| `mm_burst_orphan_instances` | gauge | — | Those rows whose `job_id` is not an active in-memory job, except a parked Lab session (`purpose='lab'` and `session_until > now()`). Frozen on DB error. | 30 s |
+| `mm_worker_last_success_timestamp_seconds` | gauge | `worker` (`retention`, `cleanup`, `burst_reaper`, `notify_outbox`) | Unix time of the last successful pass: `cleanup` after a tick with status ok, `retention` after a ledger sweep with no error, `burst_reaper` after a non-dry pass with no errors; `notify_outbox` is AA16's. | on the event |
+| `mm_worker_interval_seconds` | gauge | `worker` | The configured interval (`CLEANUP_INTERVAL_SECONDS` 900 for cleanup and retention, `BURST_REAPER_INTERVAL_SECONDS` 60). | at start |
+
+**Collector.** `cmd/api/monitor_metrics.go`: one goroutine, started only when `METRICS_ENABLED`, refreshes the 30 s gauges once at start and every 30 s, each pass under a 3 s timeout; `/metrics` never queries anything. The SQL-backed gauges keep their last value on an error or timeout (a database outage freezes them instead of slowing a scrape) and the collector logs `monitor metrics: ...` at WARN at most once per 10 minutes.
+
+**Absent series.** A worker that is not running exports **no** series for its label: cleanup disabled (`CLEANUP_ENABLED=false`) has no `cleanup`/`retention`; no ledger sweeper has no `retention`; no `BURST_AWS_*` credentials has no `burst_reaper`. The monitor treats absence as "not running", not as "overdue". A gauge also stays absent until its first refresh after a restart (up to 30 s; the worker heartbeats until the worker's first pass).
+
+**Check (on the server):**
+
+```bash
+curl -s localhost:59997/metrics | grep -E 'mm_(jobs_|job_oldest|gpu_queue|billing_webhook|assistant_spend|burst_|worker_)'
+curl -s localhost:59997/metrics | grep -c '^mm_conversion_jobs_total'   # >= 1 after the first finished job
+```
+
 ## 5. HTTP API surface
 
 All routes live under `/api/` except `/healthz`.
