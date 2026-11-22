@@ -32,7 +32,13 @@ type Reaper struct {
 	LabLedger *Ledger
 	Log       *slog.Logger
 	Now       func() time.Time
+	// Heartbeat is called with HeartbeatWorker after a non-dry pass that ended
+	// with no Errors (AA09 mm_worker_last_success_timestamp_seconds). Nil = none.
+	Heartbeat func(worker string)
 }
+
+// HeartbeatWorker is the reaper's worker label (metrics.WorkerBurstReaper).
+const HeartbeatWorker = "burst_reaper"
 
 // Report is one pass's outcome.
 type Report struct {
@@ -221,6 +227,9 @@ func (r *Reaper) Pass(ctx context.Context, boot, dry bool) Report {
 				rep.Errors = append(rep.Errors, "delete prefix: "+err.Error())
 			}
 		}
+	}
+	if !dry && len(rep.Errors) == 0 && r.Heartbeat != nil {
+		r.Heartbeat(HeartbeatWorker)
 	}
 	return rep
 }

@@ -327,7 +327,7 @@ func main() {
 	// MM124 GPU burst (dark): logs one line; the reaper runs whenever the
 	// BURST_AWS_* credentials are present, even with BURST_ENABLED=false, so a
 	// flag flip cannot strand an instance. No scheduler or tool is wired here.
-	rt := startBurst(ctx, cfg, pool, s3Client, logging)
+	rt := startBurst(ctx, cfg, pool, s3Client, metricsReg, logging)
 	labHandler, labGateVal = newLabWiring(cfg, jobManager, inspector, gpuMgr, cmdRunner, rt, logging)
 
 	// Cleanup worker
@@ -1435,7 +1435,7 @@ func onAPIPaths(h gin.HandlerFunc) gin.HandlerFunc {
 // is fully configured, builds the shared burst runtime (burst_runtime.go). With
 // no AWS credentials it only logs the startup line and makes no AWS or
 // Tailscale call. It returns nil for the runtime when burst is not Configured().
-func startBurst(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, s3Client *s3.Client, logging *slog.Logger) *burstRuntime {
+func startBurst(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, s3Client *s3.Client, m *metrics.Registry, logging *slog.Logger) *burstRuntime {
 	var prov burst.Provider
 	var drift *burst.DriftChecker
 	if cfg.Burst.AWSConfigured() {
@@ -1469,7 +1469,15 @@ func startBurst(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, s3C
 	} else if st != nil {
 		ledger = burst.NewLedger(cfg.Burst.DailySpendCapUSD, cfg.Burst.MonthlySpendCapUSD, st, nil)
 	}
-	burst.Start(ctx, cfg.Burst, prov, st, prefixes, live, ledger, labLedger, logging)
+	// AA09: the reaper stamps mm_worker_last_success_timestamp_seconds after
+	// each clean pass; no reaper (no AWS credentials) = no burst_reaper series.
+	if reaper := burst.Start(ctx, cfg.Burst, prov, st, prefixes, live, ledger, labLedger, logging, m.WorkerSucceeded); reaper != nil {
+		interval := time.Duration(cfg.Burst.ReaperIntervalSecs) * time.Second
+		if interval <= 0 {
+			interval = time.Minute
+		}
+		m.SetWorkerInterval(metrics.WorkerBurstReaper, interval)
+	}
 	// MM125: with burst fully configured, publish the deploy-built worker by hash
 	// (no build here; a missing binary is logged and nothing else changes).
 	if cfg.Burst.Configured() && s3Client != nil {

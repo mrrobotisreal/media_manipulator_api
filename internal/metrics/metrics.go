@@ -45,7 +45,32 @@ type Registry struct {
 	dataDeleted             *prometheus.CounterVec
 	billingUnknownPrice     prometheus.Counter
 	jobStatusWouldDeny      prometheus.Counter
+
+	// AA09 monitor metrics (docs/admin-app/design/API_OUTBOX_AND_METRICS.md §1).
+	jobsOverdue            *prometheus.GaugeVec
+	jobOldestProcessing    prometheus.Gauge
+	gpuQueueDepth          *prometheus.GaugeVec
+	billingWebhookUnproc   prometheus.Gauge
+	billingWebhookFailures *prometheus.CounterVec
+	assistantSpend         *prometheus.GaugeVec
+	assistantSpendCap      prometheus.Gauge
+	burstSpend             *prometheus.GaugeVec
+	burstSpendCap          *prometheus.GaugeVec
+	burstInstanceOldest    prometheus.Gauge
+	burstOrphanInstances   prometheus.Gauge
+	workerLastSuccess      *prometheus.GaugeVec
+	workerInterval         *prometheus.GaugeVec
 }
+
+// Worker label values of mm_worker_last_success_timestamp_seconds and
+// mm_worker_interval_seconds (AA09). Closed set; notify_outbox is set by
+// AA16's dispatcher. A worker that is not running exports no series.
+const (
+	WorkerRetention    = "retention"
+	WorkerCleanup      = "cleanup"
+	WorkerBurstReaper  = "burst_reaper"
+	WorkerNotifyOutbox = "notify_outbox"
+)
 
 // New creates a fresh Registry with all metrics registered.
 func New() *Registry {
@@ -197,7 +222,65 @@ func New() *Registry {
 		Help: "Job status / SSE requests that would be 404 with JOB_STATUS_OWNERSHIP_ENFORCE=true but were allowed (MA08 rollout).",
 	})
 
+	r.jobsOverdue = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "mm_jobs_overdue",
+		Help: "In-memory jobs processing longer than 3x their family's normal duration (JOBS_NORMAL_SECONDS), by family (AA09).",
+	}, []string{"family"})
+	r.jobOldestProcessing = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "mm_job_oldest_processing_seconds",
+		Help: "Age in seconds of the oldest in-memory processing job; 0 when none (AA09).",
+	})
+	r.gpuQueueDepth = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "mm_gpu_queue_depth",
+		Help: "Callers parked in the shared GPU scheduler; gpu=\"all\" (waiters are not per card until they acquire) (AA09).",
+	}, []string{"gpu"})
+	r.billingWebhookUnproc = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "mm_billing_webhook_unprocessed",
+		Help: "mm_billing_events rows with processed_at IS NULL AND error IS NOT NULL; keeps its last value while the database is unreachable (AA09).",
+	})
+	r.billingWebhookFailures = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "mm_billing_webhook_failures_total",
+		Help: "Stripe webhook events whose processing returned an error (Stripe retries), by event type or other (AA09).",
+	}, []string{"type"})
+	r.assistantSpend = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "mm_assistant_spend_usd",
+		Help: "Medi spend in USD (settled plus in-flight reservations), window=today (UTC) (AA09).",
+	}, []string{"window"})
+	r.assistantSpendCap = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "mm_assistant_spend_cap_usd",
+		Help: "ASSISTANT_DAILY_SPEND_CAP_USD; <= 0 means the cap is off (AA09).",
+	})
+	r.burstSpend = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "mm_burst_spend_usd",
+		Help: "GPU burst spend in USD (settled plus reservations) by window: today, month (UTC) (AA09).",
+	}, []string{"window"})
+	r.burstSpendCap = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "mm_burst_spend_cap_usd",
+		Help: "BURST_DAILY_SPEND_CAP_USD (window=today) and BURST_MONTHLY_SPEND_CAP_USD (window=month) (AA09).",
+	}, []string{"window"})
+	r.burstInstanceOldest = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "mm_burst_instance_oldest_seconds",
+		Help: "Age in seconds of the oldest launched, not terminated burst_runs row; 0 when none; keeps its last value while the database is unreachable (AA09).",
+	})
+	r.burstOrphanInstances = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "mm_burst_orphan_instances",
+		Help: "Launched, not terminated burst_runs rows with no active in-memory job and no live Lab session (AA09).",
+	})
+	r.workerLastSuccess = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "mm_worker_last_success_timestamp_seconds",
+		Help: "Unix time of a background worker's last successful pass, by worker (retention, cleanup, burst_reaper, notify_outbox); absent = not running (AA09).",
+	}, []string{"worker"})
+	r.workerInterval = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "mm_worker_interval_seconds",
+		Help: "A background worker's configured interval in seconds, by worker (AA09).",
+	}, []string{"worker"})
+
 	reg.MustRegister(
+		r.jobsOverdue, r.jobOldestProcessing, r.gpuQueueDepth,
+		r.billingWebhookUnproc, r.billingWebhookFailures,
+		r.assistantSpend, r.assistantSpendCap, r.burstSpend, r.burstSpendCap,
+		r.burstInstanceOldest, r.burstOrphanInstances,
+		r.workerLastSuccess, r.workerInterval,
 		r.billingUnknownPrice, r.jobStatusWouldDeny,
 		r.accountDeleted, r.dataDeleted, r.pushSends, r.pushTokensDisabled,
 		r.retentionSwept, r.retentionWouldDelete, r.retentionSweepErrors, r.retentionGaveUp, r.retentionBacklog,
@@ -476,4 +559,98 @@ func (r *Registry) JobStatusWouldDeny() {
 		return
 	}
 	r.jobStatusWouldDeny.Inc()
+}
+
+// AA09 monitor metrics --------------------------------------------------------
+
+// SetJobsOverdue sets mm_jobs_overdue for every family in families (0 when
+// absent from counts), so each family keeps one stable series.
+func (r *Registry) SetJobsOverdue(families []string, counts map[string]int) {
+	if r == nil {
+		return
+	}
+	for _, f := range families {
+		r.jobsOverdue.WithLabelValues(f).Set(float64(counts[f]))
+	}
+}
+
+// SetJobOldestProcessing sets mm_job_oldest_processing_seconds.
+func (r *Registry) SetJobOldestProcessing(seconds float64) {
+	if r == nil {
+		return
+	}
+	r.jobOldestProcessing.Set(seconds)
+}
+
+// SetGPUQueueDepth sets mm_gpu_queue_depth{gpu="all"}.
+func (r *Registry) SetGPUQueueDepth(waiting int) {
+	if r == nil {
+		return
+	}
+	r.gpuQueueDepth.WithLabelValues("all").Set(float64(waiting))
+}
+
+// SetBillingWebhookUnprocessed sets mm_billing_webhook_unprocessed.
+func (r *Registry) SetBillingWebhookUnprocessed(n int64) {
+	if r == nil {
+		return
+	}
+	r.billingWebhookUnproc.Set(float64(n))
+}
+
+// BillingWebhookFailure counts one webhook whose processing returned an error.
+// eventType must already be reduced to the closed set (billing.Processor does).
+func (r *Registry) BillingWebhookFailure(eventType string) {
+	if r == nil {
+		return
+	}
+	r.billingWebhookFailures.WithLabelValues(eventType).Inc()
+}
+
+// SetAssistantSpend sets mm_assistant_spend_usd{window="today"} and the cap.
+func (r *Registry) SetAssistantSpend(todayUSD, capUSD float64) {
+	if r == nil {
+		return
+	}
+	r.assistantSpend.WithLabelValues("today").Set(todayUSD)
+	r.assistantSpendCap.Set(capUSD)
+}
+
+// SetBurstSpend sets mm_burst_spend_usd and mm_burst_spend_cap_usd for the
+// today and month windows.
+func (r *Registry) SetBurstSpend(todayUSD, monthUSD, dayCapUSD, monthCapUSD float64) {
+	if r == nil {
+		return
+	}
+	r.burstSpend.WithLabelValues("today").Set(todayUSD)
+	r.burstSpend.WithLabelValues("month").Set(monthUSD)
+	r.burstSpendCap.WithLabelValues("today").Set(dayCapUSD)
+	r.burstSpendCap.WithLabelValues("month").Set(monthCapUSD)
+}
+
+// SetBurstInstances sets mm_burst_instance_oldest_seconds and
+// mm_burst_orphan_instances.
+func (r *Registry) SetBurstInstances(oldestSeconds float64, orphans int) {
+	if r == nil {
+		return
+	}
+	r.burstInstanceOldest.Set(oldestSeconds)
+	r.burstOrphanInstances.Set(float64(orphans))
+}
+
+// WorkerSucceeded stamps mm_worker_last_success_timestamp_seconds{worker} with
+// the current time.
+func (r *Registry) WorkerSucceeded(worker string) {
+	if r == nil {
+		return
+	}
+	r.workerLastSuccess.WithLabelValues(worker).SetToCurrentTime()
+}
+
+// SetWorkerInterval sets mm_worker_interval_seconds{worker}.
+func (r *Registry) SetWorkerInterval(worker string, interval time.Duration) {
+	if r == nil {
+		return
+	}
+	r.workerInterval.WithLabelValues(worker).Set(interval.Seconds())
 }

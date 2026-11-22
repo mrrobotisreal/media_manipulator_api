@@ -117,9 +117,18 @@ func TestEntitlementMatrixByPlan(t *testing.T) {
 	}
 }
 
-type countMetrics struct{ unknown int }
+type countMetrics struct {
+	unknown  int
+	failures map[string]int
+}
 
 func (c *countMetrics) BillingUnknownPrice() { c.unknown++ }
+func (c *countMetrics) BillingWebhookFailure(eventType string) {
+	if c.failures == nil {
+		c.failures = map[string]int{}
+	}
+	c.failures[eventType]++
+}
 
 // A webhook carrying a Pro price grants pro (granted_by=stripe); one carrying
 // an unknown price grants premium with a warning and the metric.
