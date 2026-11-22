@@ -75,7 +75,9 @@ const subObj = `{"id":"sub_1","customer":"cus_1","metadata":{"user_id":"u1"}}`
 
 func TestWebhookActivatesPremiumFromCheckoutCompleted(t *testing.T) {
 	r := newRig(freeUser())
-	end := t0.Add(30 * 24 * time.Hour)
+	// Relative to the wall clock, not t0: the tier-changed event resolves the new tier with
+	// time.Now, so a fixed date turned this test red once it passed (it did on 2026-11-22).
+	end := time.Now().UTC().Add(30 * 24 * time.Hour).Truncate(time.Second)
 	r.fc.PutSubscription(activeSub(end))
 	if err := r.deliver(t, "evt_1", EventCheckoutCompleted, `{"id":"cs_1","customer":"cus_1","subscription":"sub_1","client_reference_id":"u1"}`); err != nil {
 		t.Fatal(err)

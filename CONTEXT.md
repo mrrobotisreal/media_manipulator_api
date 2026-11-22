@@ -129,6 +129,10 @@ _Avoid_: confusing it with `RESULT_OWNERSHIP_ENFORCE`, which guards downloads an
 The per-route hourly rate-limit bucket keyed on the hashed `mm_users.id` of a verified, synced caller (`limits.Limiter.UserSubject`), with the route's session limit and scope `user`; it replaces the IP and session buckets for that caller. Anonymous and unsynced callers keep IP + session.
 _Avoid_: per-account quota (the tier quota is a separate daily allowance).
 
+**Job family** (AA09):
+The closed set a job is grouped by in the monitor metrics: `image`, `video`, `audio`, `ai`, `metadata`, `studio`, `vector`, `photo`, `voices`, `summary`, `other`. Derived by `services.JobFamily(tool, mediaKind)` from the job's creation facts (tool prefix or name first, then media kind, else `other`); each family has a normal duration (`NormalJobSeconds`, `JOBS_NORMAL_SECONDS`) and a processing job past 3x it is overdue (`mm_jobs_overdue`). Labels `mm_conversion_jobs_total{family,status}`.
+_Avoid_: using the tool as a metric label (cardinality; `mm_tool_usage_total` carries tools), "category".
+
 **Push token** (MA23):
 An FCM device registration token in `mm_push_tokens` (uuid `user_id`, unique `token`, platform ios|android, app version, locale, `disabled_at`/`disabled_reason`). A credential for one device's push channel: never logged, never exported, never in an event. At most 10 active per user. FCM `unregistered`/`invalid` disables it; a re-registration re-enables it and moves it to the registering account. Registered by `POST /api/account/push-tokens`, removed by `DELETE`.
 _Avoid_: device id, push id.

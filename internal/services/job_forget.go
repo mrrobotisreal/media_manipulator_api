@@ -26,6 +26,8 @@ func (jm *JobManager) ForgetJob(jobID string) bool {
 	delete(jm.gpuPriorityByJob, jobID)
 	delete(jm.lastPoll, jobID)
 	delete(jm.notified, jobID)
+	delete(jm.factsByJob, jobID)
+	delete(jm.countedTerminal, jobID)
 	jm.emitMu.Unlock()
 	return true
 }

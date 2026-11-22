@@ -159,7 +159,10 @@ type Config struct {
 	RetentionJobMapMaxAge time.Duration
 
 	// Observability
-	MetricsEnabled     bool
+	MetricsEnabled bool
+	// JobsNormalSeconds is JOBS_NORMAL_SECONDS (AA09): per-family overrides of
+	// the normal job durations behind mm_jobs_overdue (jobs.go). nil = defaults.
+	JobsNormalSeconds  map[string]int
 	PProfEnabled       bool
 	AdminDebugBindAddr string
 	LogLevel           string
@@ -821,6 +824,7 @@ func Load() *Config {
 
 		// Observability
 		MetricsEnabled:     getEnvBool("METRICS_ENABLED", true),
+		JobsNormalSeconds:  loadJobsNormalSeconds(),
 		PProfEnabled:       getEnvBool("PPROF_ENABLED", false),
 		AdminDebugBindAddr: getEnv("ADMIN_DEBUG_BIND_ADDR", ""),
 		LogLevel:           getEnv("LOG_LEVEL", "info"),

@@ -140,6 +140,23 @@ type JobManager struct {
 	lastPoll map[string]time.Time
 	notified map[string]struct{}
 	notifier JobFinishedNotifier
+
+	// AA09: factsByJob is the tool facts each job was created with, kept for
+	// the job-outcome metric and the overdue gauge. Unlike emitOwners it is NOT
+	// consumed by the terminal analytics event (takeJobOwner); it lives exactly
+	// as long as the job (swept by ForgetJob/CleanupOldJobs). countedTerminal
+	// is the jobs whose outcome mm_conversion_jobs_total already counted, so a
+	// job counts at most once however many terminal transitions it records.
+	// outcomes receives the count. All three guarded by emitMu.
+	factsByJob      map[string]JobFacts
+	countedTerminal map[string]struct{}
+	outcomes        JobOutcomeCounter
+}
+
+// JobOutcomeCounter is the slice of *metrics.Registry the job model reports
+// finished jobs to (mm_conversion_jobs_total{family,status}). Nil = no metric.
+type JobOutcomeCounter interface {
+	ConversionJob(family, status string)
 }
 
 func NewJobManager() *JobManager {
@@ -155,6 +172,8 @@ func NewJobManager() *JobManager {
 		gpuPriorityByJob: make(map[string]int),
 		lastPoll:         make(map[string]time.Time),
 		notified:         make(map[string]struct{}),
+		factsByJob:       make(map[string]JobFacts),
+		countedTerminal:  make(map[string]struct{}),
 	}
 	go jm.handleProgressUpdates()
 	return jm
@@ -188,6 +207,89 @@ func (jm *JobManager) SetAnalyticsEmitter(e JobAnalytics) {
 	jm.emitMu.Unlock()
 }
 
+// SetOutcomeCounter attaches the job-outcome metric (AA09). Called once at
+// boot, matching SetAnalyticsEmitter's wiring style. Nil leaves it off.
+func (jm *JobManager) SetOutcomeCounter(c JobOutcomeCounter) {
+	if jm == nil || c == nil {
+		return
+	}
+	jm.emitMu.Lock()
+	jm.outcomes = c
+	jm.emitMu.Unlock()
+}
+
+func (jm *JobManager) hasOutcomeCounter() bool {
+	jm.emitMu.RLock()
+	defer jm.emitMu.RUnlock()
+	return jm.outcomes != nil
+}
+
+// countTerminal increments mm_conversion_jobs_total once per job, on its first
+// completed or failed transition. The family comes from the facts recorded at
+// creation; a job created without RecordJobCreated counts as "other". Callers
+// must not hold jm.mu (lock order: jm.mu, then emitMu, never both here).
+func (jm *JobManager) countTerminal(jobID string, status models.JobStatus) {
+	if status != models.StatusCompleted && status != models.StatusFailed {
+		return
+	}
+	jm.emitMu.Lock()
+	c := jm.outcomes
+	if c == nil {
+		jm.emitMu.Unlock()
+		return
+	}
+	if _, done := jm.countedTerminal[jobID]; done {
+		jm.emitMu.Unlock()
+		return
+	}
+	if jm.countedTerminal == nil {
+		jm.countedTerminal = make(map[string]struct{})
+	}
+	jm.countedTerminal[jobID] = struct{}{}
+	facts := jm.factsByJob[jobID]
+	jm.emitMu.Unlock()
+	c.ConversionJob(JobFamily(facts.Tool, facts.MediaKind), string(status))
+}
+
+// ProcessingJob is one in-memory job in the processing state, for the
+// overdue and oldest-processing gauges (AA09).
+type ProcessingJob struct {
+	Family    string
+	CreatedAt time.Time
+}
+
+// ProcessingJobs lists the jobs whose status is processing, with their family.
+// Age is measured from CreatedAt (the in-memory model has no separate start
+// time). Takes jm.mu then emitMu, never both at once.
+func (jm *JobManager) ProcessingJobs() []ProcessingJob {
+	if jm == nil {
+		return nil
+	}
+	type idAt struct {
+		id string
+		at time.Time
+	}
+	jm.mu.RLock()
+	var ids []idAt
+	for id, job := range jm.jobs {
+		if job.Status == models.StatusProcessing {
+			ids = append(ids, idAt{id, job.CreatedAt})
+		}
+	}
+	jm.mu.RUnlock()
+	if len(ids) == 0 {
+		return nil
+	}
+	out := make([]ProcessingJob, 0, len(ids))
+	jm.emitMu.RLock()
+	for _, j := range ids {
+		f := jm.factsByJob[j.id]
+		out = append(out, ProcessingJob{Family: JobFamily(f.Tool, f.MediaKind), CreatedAt: j.at})
+	}
+	jm.emitMu.RUnlock()
+	return out
+}
+
 // analytics returns the emitter when it is live, else nil.
 func (jm *JobManager) analytics() JobAnalytics {
 	if jm == nil {
@@ -212,6 +314,10 @@ func (jm *JobManager) rememberJobOwner(jobID string, owner JobOwner, facts JobFa
 		jm.emitOwners = make(map[string]jobEmitContext)
 	}
 	jm.emitOwners[jobID] = jobEmitContext{owner: owner, facts: facts}
+	if jm.factsByJob == nil {
+		jm.factsByJob = make(map[string]JobFacts)
+	}
+	jm.factsByJob[jobID] = facts
 	jm.emitMu.Unlock()
 	jm.SetJobOwner(jobID, owner)
 }
@@ -439,7 +545,7 @@ func (jm *JobManager) recordTransition(jobID string) {
 	recorder := jm.recorder
 	jm.recMu.RUnlock()
 	emitter := jm.analytics()
-	if recorder == nil && emitter == nil && !jm.hasNotifier() {
+	if recorder == nil && emitter == nil && !jm.hasNotifier() && !jm.hasOutcomeCounter() {
 		return
 	}
 
@@ -475,6 +581,8 @@ func (jm *JobManager) recordTransition(jobID string) {
 	optsAI := optionsEnableAI(job.Options)
 	jm.mu.RUnlock()
 
+	// AA09: once per job, after jm.mu is released (lock order).
+	jm.countTerminal(jobID, status)
 	jm.maybeNotifyFinished(jobID, status, optsAI)
 
 	if recorder != nil {
@@ -988,6 +1096,16 @@ func (jm *JobManager) CleanupOldJobs(maxAge time.Duration) {
 	for jobID := range jm.notified {
 		if _, ok := live[jobID]; !ok {
 			delete(jm.notified, jobID)
+		}
+	}
+	for jobID := range jm.factsByJob {
+		if _, ok := live[jobID]; !ok {
+			delete(jm.factsByJob, jobID)
+		}
+	}
+	for jobID := range jm.countedTerminal {
+		if _, ok := live[jobID]; !ok {
+			delete(jm.countedTerminal, jobID)
 		}
 	}
 	jm.emitMu.Unlock()

@@ -108,6 +108,12 @@ func (w *Worker) Run(ctx context.Context) {
 	if interval <= 0 {
 		interval = 15 * time.Minute
 	}
+	// AA09: the monitor computes "overdue" from the interval and the last
+	// success. Only the stages that run export a series (absent = not running).
+	w.Metrics.SetWorkerInterval(metrics.WorkerCleanup, interval)
+	if w.Sweeper != nil {
+		w.Metrics.SetWorkerInterval(metrics.WorkerRetention, interval)
+	}
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	// Run once immediately.
@@ -191,6 +197,9 @@ func (w *Worker) tick(ctx context.Context) {
 		}
 		if res.Err != "" {
 			addErr("sweeper: " + res.Err)
+		} else {
+			// AA09: the ledger sweep (the retention worker) succeeded.
+			w.Metrics.WorkerSucceeded(metrics.WorkerRetention)
 		}
 		w.emitSwept(res)
 		logger.Info("retention sweep complete", "dryRun", res.DryRun, "total", res.Total(),
@@ -277,6 +286,10 @@ func (w *Worker) tick(ctx context.Context) {
 		"deletedBytes", bytes, "errors", run.ErrorMessage)
 	if w.Metrics != nil && !dry {
 		w.Metrics.CleanupDeleted(files, bytes)
+	}
+	if run.Status == "ok" {
+		// AA09: a whole tick without an error is the cleanup worker's success.
+		w.Metrics.WorkerSucceeded(metrics.WorkerCleanup)
 	}
 	if w.Store != nil {
 		runID := w.Store.InsertCleanupRun(ctx, run)

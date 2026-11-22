@@ -51,6 +51,19 @@ type Metrics interface {
 	// BillingUnknownPrice counts a granting decision whose price id was not in
 	// the PriceTiers table (mm_billing_unknown_price_total).
 	BillingUnknownPrice()
+	// BillingWebhookFailure counts an event whose processing returned an error
+	// (mm_billing_webhook_failures_total{type}, AA09). eventType is the Stripe
+	// type when it is in HandledEventTypes, else "other".
+	BillingWebhookFailure(eventType string)
+}
+
+// webhookFailureType is the closed label set of
+// mm_billing_webhook_failures_total: a handled type, else "other".
+func webhookFailureType(t string) string {
+	if IsHandledEvent(t) {
+		return t
+	}
+	return "other"
 }
 
 // GrantedByStripe is mm_tier_grants.granted_by for every webhook-driven change.
@@ -106,6 +119,9 @@ func (p *Processor) Handle(ctx context.Context, ev Event) error {
 	}
 	note, err := p.apply(ctx, ev)
 	if err != nil {
+		if p.Metrics != nil {
+			p.Metrics.BillingWebhookFailure(webhookFailureType(ev.Type))
+		}
 		if mErr := p.Store.MarkBillingEvent(ctx, ev.ID, false, err.Error()); mErr != nil {
 			p.logger().Warn("billing: could not store event error", "eventId", ev.ID, "error", mErr.Error())
 		}
