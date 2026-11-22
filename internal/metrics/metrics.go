@@ -63,10 +63,13 @@ func New() *Registry {
 		Help: "HTTP requests served by route, method, and status code.",
 	}, []string{"route", "method", "status"})
 
+	// AA09: counted once per job at the JobManager's terminal transition. The
+	// in-memory job model only ends completed or failed; "cancelled" is reserved
+	// and never emitted today. tool is deliberately not a label.
 	r.conversionJobs = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "mm_conversion_jobs_total",
-		Help: "Conversion jobs by tool, media_kind, and outcome.",
-	}, []string{"tool", "media_kind", "outcome"})
+		Help: "Finished jobs by tool family and status (completed|failed; cancelled is reserved and never emitted), once per job (AA09).",
+	}, []string{"family", "status"})
 
 	r.toolUsage = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "mm_tool_usage_total",
@@ -246,12 +249,12 @@ func (r *Registry) Middleware() gin.HandlerFunc {
 
 // Helpers --------------------------------------------------------------------
 
-// ConversionJob records a finished conversion outcome.
-func (r *Registry) ConversionJob(tool, mediaKind, outcome string) {
+// ConversionJob records one finished job by family and status (AA09).
+func (r *Registry) ConversionJob(family, status string) {
 	if r == nil {
 		return
 	}
-	r.conversionJobs.WithLabelValues(tool, mediaKind, outcome).Inc()
+	r.conversionJobs.WithLabelValues(family, status).Inc()
 }
 
 // ToolUsage records a tool usage attempt.

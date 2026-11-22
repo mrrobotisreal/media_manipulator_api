@@ -165,6 +165,8 @@ func main() {
 	// versa. Job lifecycle emission lives in the job manager because completion and
 	// failure happen inside the pipeline, long after any request context is gone.
 	jobManager.SetAnalyticsEmitter(analyticsEmitter)
+	// AA09: mm_conversion_jobs_total{family,status}, once per finished job.
+	jobManager.SetOutcomeCounter(metricsReg)
 	converter := services.NewConverter(cfg)
 	inspector := services.NewMediaInspector(cfg.CommandTimeout)
 	// MM07: log (never fatal) whether the metadata inspector's tools exist.
