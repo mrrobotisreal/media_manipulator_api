@@ -434,6 +434,12 @@ func main() {
 	assistantHandler = newAssistantHandler(ctx, cfg, store, tierRegistry,
 		newUserDeleteSweeper(cfg, store, jobManager, s3Client, metricsReg, logging), logging)
 
+	// AA09: the monitor-metrics collector (monitor_metrics.go), every 30 s with a
+	// 3 s timeout per pass; never per scrape. Runs only when /metrics is served.
+	if cfg.MetricsEnabled {
+		startMonitorMetrics(ctx, metricsReg, jobManager, pool, cfg.Assistant.DailySpendCapUSD, cfg.JobsNormalSeconds, logging)
+	}
+
 	router := setupRouter(cfg, conversionHandler, studioHandler, vectorHandler, videoRestoreHandler, imageRestoreHandler, documentScanHandler, accountHandler, tierRegistry, restoreAuthVerifier, firebaseVerifier, drVerifier, drDocsHandler, drCommentsHandler, drFeedbackHandler, drChatLabHandler, drTasksHandler, drDesktopHandler, store, enricher, limiter, metricsReg, analyticsEmitter)
 
 	server := &http.Server{
@@ -1468,6 +1474,9 @@ func startBurst(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, s3C
 		ledger, labLedger, live = rt.Ledger, rt.LabLedger, rt.Planner.Live
 	} else if st != nil {
 		ledger = burst.NewLedger(cfg.Burst.DailySpendCapUSD, cfg.Burst.MonthlySpendCapUSD, st, nil)
+	}
+	if ledger != nil {
+		monitorBurstLedger = ledger // AA09 collector: mm_burst_spend_usd
 	}
 	// AA09: the reaper stamps mm_worker_last_success_timestamp_seconds after
 	// each clean pass; no reaper (no AWS credentials) = no burst_reaper series.

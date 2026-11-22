@@ -52,6 +52,9 @@ var labAware = map[string]bool{
 	"../handlers/share.go":        true,
 	"../share/share.go":           true,
 	"../../cmd/api/lab_wiring.go": true,
+	// AA09: classifies lab_<model> jobs into the "ai" metric family only; it
+	// maps nothing to a profile and starts nothing.
+	"../services/job_family.go": true,
 }
 
 // (a) Every product burst profile, every GPURequest Kind literal and every Medi

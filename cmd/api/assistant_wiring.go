@@ -54,6 +54,8 @@ func newAssistantHandler(appCtx context.Context, cfg *config.Config, store *tele
 		Logger:    logger,
 		Shutdown:  appCtx.Done(),
 	}
+	// AA09: the monitor collector reads today's spend from the same cap.
+	monitorAssistantSpend = engine.Spend
 	// MM116a: files dropped into the guide (uploads route, ledgered like a job upload);
 	// the same service resolves them for the analyze tools and reads inspect_file.
 	files := handlers.NewAssistantFiles(cfg)
