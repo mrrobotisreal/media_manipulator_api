@@ -1,9 +1,13 @@
 package validation
 
 import (
+	"context"
 	"errors"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
 )
@@ -242,5 +246,40 @@ func TestParseProbeJSON_PrefersAverageOverNominalFrameRate(t *testing.T) {
 	}
 	if report2.FPS != 60 {
 		t.Errorf("FPS fallback = %v, want 60", report2.FPS)
+	}
+}
+
+func TestLastPacketEnd(t *testing.T) {
+	out := []byte("0.000000,0.020000\n0.020000,0.020000,\n44.974000,0.020000\n44.994000,0.007000,\nN/A,N/A\n\n")
+	if got := LastPacketEnd(out); got < 45.0 || got > 45.002 {
+		t.Fatalf("LastPacketEnd = %v, want ~45.001", got)
+	}
+	if got := LastPacketEnd(nil); got != 0 {
+		t.Fatalf("LastPacketEnd(nil) = %v, want 0", got)
+	}
+}
+
+// A browser MediaRecorder WebM carries no duration in its header; Probe must
+// still report the real length (a 45 s recording read as 0 s and failed the
+// voice clone's 5 s minimum).
+func TestProbe_LiveWebMWithoutHeaderDuration(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not installed")
+	}
+	path := filepath.Join(t.TempDir(), "live.webm")
+	gen := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=220:d=7",
+		"-c:a", "libopus", "-live", "1", "-f", "webm", path)
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Skipf("cannot generate live webm: %v: %s", err, out)
+	}
+	rep, err := Probe(context.Background(), "ffprobe", path, 30*time.Second)
+	if err != nil {
+		t.Fatalf("Probe: %v", err)
+	}
+	if !rep.HasAudio || rep.DurationSeconds < 6.9 || rep.DurationSeconds > 7.1 {
+		t.Fatalf("Probe = %+v, want audio ~7 s", rep)
 	}
 }

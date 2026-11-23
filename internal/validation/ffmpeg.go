@@ -184,7 +184,53 @@ func Probe(ctx context.Context, ffprobeBin, path string, timeout time.Duration) 
 	if err != nil {
 		return nil, fmt.Errorf("ffprobe: %w", err)
 	}
-	return ParseProbeJSON(out)
+	report, err := ParseProbeJSON(out)
+	if err != nil || report.DurationSeconds > 0 {
+		return report, err
+	}
+	// Browser MediaRecorder writes WebM as a live stream: no duration in the
+	// header, so ffprobe reports none and the clip would read as 0 s (a 45 s
+	// in-browser recording failed the voice clone's 5 s minimum). Fall back
+	// to the end of the last packet.
+	report.DurationSeconds = probePacketDuration(pctx, ffprobeBin, path, report.HasAudio)
+	return report, nil
+}
+
+// probePacketDuration reads one stream's packet timestamps and returns where
+// the last packet ends, or 0 when nothing usable comes back.
+func probePacketDuration(ctx context.Context, ffprobeBin, path string, audio bool) float64 {
+	stream := "v:0"
+	if audio {
+		stream = "a:0"
+	}
+	out, err := exec.CommandContext(ctx, ffprobeBin, "-v", "error", "-select_streams", stream,
+		"-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", path).Output()
+	if err != nil {
+		return 0
+	}
+	return LastPacketEnd(out)
+}
+
+// LastPacketEnd parses `ffprobe -show_entries packet=pts_time,duration_time
+// -of csv=p=0` output and returns the largest pts+duration.
+func LastPacketEnd(out []byte) float64 {
+	var end float64
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Split(strings.TrimSpace(line), ",")
+		pts, err := strconv.ParseFloat(f[0], 64)
+		if err != nil {
+			continue
+		}
+		if len(f) > 1 {
+			if d, err := strconv.ParseFloat(f[1], 64); err == nil && d > 0 {
+				pts += d
+			}
+		}
+		if pts > end {
+			end = pts
+		}
+	}
+	return end
 }
 
 // ParseProbeJSON reduces raw `ffprobe -print_format json -show_streams
