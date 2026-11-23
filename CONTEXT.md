@@ -133,6 +133,14 @@ _Avoid_: per-account quota (the tier quota is a separate daily allowance).
 The closed set a job is grouped by in the monitor metrics: `image`, `video`, `audio`, `ai`, `metadata`, `studio`, `vector`, `photo`, `voices`, `summary`, `other`. Derived by `services.JobFamily(tool, mediaKind)` from the job's creation facts (tool prefix or name first, then media kind, else `other`); each family has a normal duration (`NormalJobSeconds`, `JOBS_NORMAL_SECONDS`) and a processing job past 3x it is overdue (`mm_jobs_overdue`). Labels `mm_conversion_jobs_total{family,status}`.
 _Avoid_: using the tool as a metric label (cardinality; `mm_tool_usage_total` carries tools), "category".
 
+**Notify outbox** (AA16):
+`mm_notify_outbox`, the durable queue of business facts the admin monitor turns into notifications: `signup`, `subscription_created`, `plan_changed`, `subscription_cancelled`, `payment_failed`, `billing_webhook_failed`, `contact_submitted`. Written in the same transaction as the change (billing; sign-up under a savepoint) or after it (contact), delivered at-least-once by the dispatcher to analytics `POST /v1/monitor/events`, never dropped. Payloads carry no email, name, user id, Stripe id, message body or payment detail. RUNBOOK §4.22.
+_Avoid_: "event queue", "analytics event" (`internal/analyticsemit` is the separate, lossy chart feed).
+
+**Test mode** (AA16):
+A Stripe event with `livemode: false` (or a synthetic billing event under an `sk_test_` key). Its outbox row has `test_mode = true` and the notification says "test mode"; nothing is excluded (ADR AA-0008).
+_Avoid_: "sandbox", "fake purchase".
+
 **Push token** (MA23):
 An FCM device registration token in `mm_push_tokens` (uuid `user_id`, unique `token`, platform ios|android, app version, locale, `disabled_at`/`disabled_reason`). A credential for one device's push channel: never logged, never exported, never in an event. At most 10 active per user. FCM `unregistered`/`invalid` disables it; a re-registration re-enables it and moves it to the registering account. Registered by `POST /api/account/push-tokens`, removed by `DELETE`.
 _Avoid_: device id, push id.

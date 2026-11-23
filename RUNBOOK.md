@@ -1454,7 +1454,7 @@ What the admin monitor reads from this API through the server's Prometheus (`loc
 | `mm_burst_spend_cap_usd` | gauge | `window` | `BURST_DAILY_SPEND_CAP_USD` (25) / `BURST_MONTHLY_SPEND_CAP_USD` (250). | 30 s |
 | `mm_burst_instance_oldest_seconds` | gauge | — | `max(now() - launched_at)` over `burst_runs` rows with `terminated_at IS NULL AND launched_at IS NOT NULL`; 0 when none. Frozen on DB error. | 30 s |
 | `mm_burst_orphan_instances` | gauge | — | Those rows whose `job_id` is not an active in-memory job, except a parked Lab session (`purpose='lab'` and `session_until > now()`). Frozen on DB error. | 30 s |
-| `mm_worker_last_success_timestamp_seconds` | gauge | `worker` (`retention`, `cleanup`, `burst_reaper`, `notify_outbox`) | Unix time of the last successful pass: `cleanup` after a tick with status ok, `retention` after a ledger sweep with no error, `burst_reaper` after a non-dry pass with no errors; `notify_outbox` is AA16's. | on the event |
+| `mm_worker_last_success_timestamp_seconds` | gauge | `worker` (`retention`, `cleanup`, `burst_reaper`, `notify_outbox`) | Unix time of the last successful pass: `cleanup` after a tick with status ok, `retention` after a ledger sweep with no error, `burst_reaper` after a non-dry pass with no errors; `notify_outbox` after every dispatcher pass with no transport or DB error (AA16, §4.22). | on the event |
 | `mm_worker_interval_seconds` | gauge | `worker` | The configured interval (`CLEANUP_INTERVAL_SECONDS` 900 for cleanup and retention, `BURST_REAPER_INTERVAL_SECONDS` 60). | at start |
 
 **Collector.** `cmd/api/monitor_metrics.go`: one goroutine, started only when `METRICS_ENABLED`, refreshes the 30 s gauges once at start and every 30 s, each pass under a 3 s timeout; `/metrics` never queries anything. The SQL-backed gauges keep their last value on an error or timeout (a database outage freezes them instead of slowing a scrape) and the collector logs `monitor metrics: ...` at WARN at most once per 10 minutes.
@@ -1467,6 +1467,48 @@ What the admin monitor reads from this API through the server's Prometheus (`loc
 curl -s localhost:59997/metrics | grep -E 'mm_(jobs_|job_oldest|gpu_queue|billing_webhook|assistant_spend|burst_|worker_)'
 curl -s localhost:59997/metrics | grep -c '^mm_conversion_jobs_total'   # >= 1 after the first finished job
 ```
+
+### 4.22 Notify outbox (AA16)
+
+A durable, low-volume path from this API to the admin monitor (ADR AA-0008, design `../docs/admin-app/design/API_OUTBOX_AND_METRICS.md` §2). Table `mm_notify_outbox` (migration `20261122001_add_notify_outbox`, doc `internal/migrations/docs/mm_notify_outbox.md`). Rows are written from deploy; delivery starts when `NOTIFY_OUTBOX_ENABLED=true`. The receiver is analytics `POST /v1/monitor/events` (AA17). `internal/analyticsemit` is unrelated and unchanged.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NOTIFY_OUTBOX_ENABLED` | `false` | Starts the dispatcher. Leave false until AA17 is deployed. |
+| `NOTIFY_ANALYTICS_URL` | `http://127.0.0.1:59998` | Analytics base URL; the dispatcher POSTs to `<url>/v1/monitor/events`. Nothing to set. |
+| `NOTIFY_MONITOR_KEY` | empty | **Secret.** Sent as `X-MM-Monitor-Key`; the same value goes into analytics `MONITOR_EVENT_KEYS`. Empty with the flag on: one ERROR at boot (`notify outbox: dispatcher not started`), no dispatcher, rows keep accumulating. Never logged. |
+
+**Where rows are written.**
+
+- **Billing** (`internal/billing/processor.go`), in the webhook's one transaction. `Handle` = `InsertBillingEvent` (own statement, the idempotency gate, unchanged) → `fetch` (Stripe `GetSubscription` with `schedule` and `customer` expanded, and the user lookup, **no transaction open**) → `Store.WithTx { LockUser (SELECT … FOR UPDATE) · AttributeBillingEvent · SetStripeCustomer · UpdateSubscriptionState · SetBillingCurrency · SetUserTier (tier + mm_tier_grants audit) · BillingTotals · InsertOutbox… · MarkBillingEvent(processed) }`. Any error rolls all of it back (no outbox row for an effect that did not happen), then a second small transaction writes `MarkBillingEvent(false, err)` plus a `billing_webhook_failed` row; Stripe retries. Analytics emits and the payment-failed email run only after the commit. The synthetic paths (`ApplyCheckout`, `Resync`, `ApplyRetained`, `ApplyPlanChange`) run the same transaction without the processed mark. If the binary starts before the migration has run (boot probe `to_regclass`), billing skips its outbox rows (counted, one ERROR at boot) rather than failing webhooks; restart after migrating.
+- **Sign-up** (`telemetry.Store.UpsertUserWithOutbox`, from `POST /api/account/sync`): the upsert and, when it created the account, `SELECT count(*) FROM mm_users` and the row under a SAVEPOINT. A failed outbox write rolls back to the savepoint; the account still commits and the sync answers as before.
+- **Contact** (`ContactHandler`): after a successful send (there is no business row). Honeypot, invalid and failed sends write nothing; an insert failure never changes the 202.
+
+**Payloads** (no email, name, user id, Stripe id, message body or payment detail; `TestOutboxPayloadsHaveNoPII`):
+
+| `type` | Payload fields | `test_mode` |
+|---|---|---|
+| `signup` | `tier`, `method` (`email\|google\|apple\|other\|unknown`), `platform` (`web\|android\|ios`, from a `MediaManipulator/…` User-Agent), `country` (ISO-2 from MaxMind then `CF-IPCountry`, `""` unknown), `total_users` | false |
+| `subscription_created` | `plan` (`premium\|pro`), `interval`, `amount_cents` (price unit amount, 0 unknown), `currency` (`usd\|eur`, `""` unknown), `country` (Stripe Customer address country, `""` none), `active_subscribers`, `mrr_cents_usd`, `mrr_cents_eur` | `!livemode` |
+| `plan_changed` | `from_plan`, `to_plan`, `interval`, `direction` (`up\|down`), `effective` (`now` when the tier changed in this event; `period_end` for a scheduled MM39 downgrade, one row per schedule + pending price) | `!livemode` |
+| `subscription_cancelled` | `plan`, `interval`, `at_period_end` (true when a cancellation is first scheduled; false on the terminal transition), `active_subscribers` | `!livemode` |
+| `payment_failed` | `plan`, `interval`, `attempt` (invoice `attempt_count`, 1 when absent), `grace_ends_at` (RFC 3339, now + `BILLING_GRACE_DAYS`) | `!livemode` |
+| `billing_webhook_failed` | `stripe_event_type` (a handled type, else `other`), `error_class` (`stripe_fetch\|user_resolve\|db_write\|tier_write\|other`) | `!livemode` |
+| `contact_submitted` | `topic` (`bug\|billing\|privacy\|press\|other`), `reference` (12 characters) | false |
+
+Synthetic billing events have no Stripe envelope; their `test_mode` comes from the secret key's prefix (`sk_live_`/`rk_live_` = live). **Totals** (`active_subscribers` = `mm_users` with a subscription id and status `active|trialing|past_due`; MRR = each at the configured `BILLING_PRICE_*_USD` numeral for its plan (from `tier`) and interval, yearly / 12, split by `billing_currency`, never summed) are read in the billing transaction after its own writes. They are the API's view and can differ slightly from the analytics billing summary (built from events; retention-offer prices and coupons are not visible here). AA20's milestone rules use these numbers; recaps use the panel's.
+
+**Dispatcher** (`internal/notifyoutbox/dispatcher.go`): every 5 s, in one transaction, `SELECT … WHERE delivered_at IS NULL AND next_attempt_at <= now() ORDER BY next_attempt_at, created_at LIMIT 20 FOR UPDATE SKIP LOCKED`, then `POST` the batch (5 s timeout, `Content-Type: application/json`, `User-Agent: media-manipulator-api/notify-outbox`, `X-MM-Monitor-Key`). Body `{"events":[{"id","type","occurred_at","test_mode","payload"}]}`; `id` is the row uuid and the receiver's dedupe key (at-least-once). 2xx: `delivered_at = now()`. Otherwise each row gets `attempts + 1`, `next_attempt_at = now() + 10 s, 30 s, 2 min, 10 min, then 1 h` and `last_error` = `http_<status>|timeout|network`. A 4xx other than 408/429 is retried too but logged at ERROR (usually a wrong key). Failure logs are throttled to one per 10 minutes. Rows are never deleted by the dispatcher; the cleanup purger's `notify_outbox` rule deletes **delivered** rows older than 30 days.
+
+**Metrics.** `mm_notify_outbox_pending`, `mm_notify_outbox_oldest_seconds` (AA09 collector, 30 s, frozen on a DB error), `mm_notify_outbox_deliveries_total{outcome=delivered|retry}`, `mm_notify_outbox_write_failures_total{type}`, `mm_worker_last_success_timestamp_seconds{worker="notify_outbox"}` (after every pass with no transport or DB error, empty passes included) and `mm_worker_interval_seconds{worker="notify_outbox"}` = 5. With the flag off there is no `notify_outbox` worker series (absent = not running).
+
+**Inspect (on the server, read-only):**
+
+```sql
+SELECT type, created_at, attempts, last_error FROM mm_notify_outbox WHERE delivered_at IS NULL ORDER BY created_at LIMIT 20;
+```
+
+**Replay.** Rows retry by themselves. To hurry them after fixing the receiver (this changes state; Mitch runs it): `UPDATE mm_notify_outbox SET next_attempt_at = now() WHERE delivered_at IS NULL;`. Re-sending a delivered row is harmless (the receiver dedupes on `id`): `UPDATE mm_notify_outbox SET delivered_at = NULL, next_attempt_at = now() WHERE id = '<uuid>';`.
 
 ## 5. HTTP API surface
 
