@@ -244,11 +244,23 @@ type deliveryError struct {
 
 func (e *deliveryError) Error() string { return "notify outbox delivery failed: " + e.class }
 
+// rejected reports a refusal: a 4xx other than 408 and 429 (those two, 5xx,
+// timeouts and network errors are the receiver's or the path's trouble, not
+// the content's). Nil-safe.
+func (e *deliveryError) rejected() bool {
+	return e != nil && e.status >= 400 && e.status < 500 &&
+		e.status != http.StatusRequestTimeout && e.status != http.StatusTooManyRequests
+}
+
 // Pass claims up to Batch due rows in one transaction, POSTs them, and marks
-// them delivered (2xx) or schedules each for a retry. It returns nil when the
-// pass completed without a failure (an empty pass counts) and stamps the
-// worker heartbeat; a database or delivery failure returns the error and no
-// heartbeat. Rows are never deleted here.
+// them delivered (2xx) or schedules each for a retry. A refusal (4xx other
+// than 408/429) of a batch of more than one row is resolved row by row in the
+// same pass (isolate), so one rejected event never holds the others back;
+// 5xx, 408, 429, timeouts and network errors retry the whole batch. It
+// returns nil when the pass completed without a failure (an empty pass
+// counts) and stamps the worker heartbeat; a database or delivery failure
+// (a refused row included) returns the error and no heartbeat. Rows are
+// never deleted here.
 func (d *Dispatcher) Pass(ctx context.Context) error {
 	if strings.TrimSpace(d.Key) == "" {
 		return ErrNoKey
@@ -299,6 +311,11 @@ func (d *Dispatcher) Pass(ctx context.Context) error {
 	if errors.As(sendErr, &de) {
 		class = de.class
 	}
+	// One event the receiver rejects must not hold the rest of its batch
+	// back: on a refusal resend the rows one at a time (isolate).
+	if len(rows) > 1 && de.rejected() {
+		return d.isolate(ctx, tx, rows)
+	}
 	for _, r := range rows {
 		if err := tx.MarkRetry(ctx, r.ID, Backoff(r.Attempts+1), class); err != nil {
 			d.logFailure("could not schedule a retry", "db")
@@ -313,12 +330,90 @@ func (d *Dispatcher) Pass(ctx context.Context) error {
 	}
 	// A 4xx other than 408/429 is still retried (the receiver may be mid-
 	// deploy) but logged at ERROR: it usually means a wrong key or contract.
-	if de != nil && de.status >= 400 && de.status < 500 && de.status != http.StatusRequestTimeout && de.status != http.StatusTooManyRequests {
+	if de.rejected() {
 		d.logAt(slog.LevelError, "monitor refused the batch; rows will be retried", class, len(rows))
 	} else {
 		d.logAt(slog.LevelWarn, "monitor unreachable; rows will be retried", class, len(rows))
 	}
 	return sendErr
+}
+
+// isolate handles a batch of more than one row the receiver refused with a
+// 4xx other than 408/429: in the same claim transaction (the rows stay
+// locked) it resends the rows one at a time, so only the rows the receiver
+// rejects on their own back off and every other row is marked delivered.
+// At-least-once is kept (a row is marked delivered only after a 2xx for a
+// request that carried it) and nothing is dropped (a rejected row is retried
+// on the normal backoff, for ever). If a single send fails with anything but
+// a refusal (5xx, 408, 429, timeout, network), that row and every row not yet
+// resent back off together, exactly like a whole-batch failure.
+func (d *Dispatcher) isolate(ctx context.Context, tx ClaimTx, rows []Row) error {
+	var delivered []string
+	var firstErr error
+	retried, rejected := 0, 0
+	transport, rejectClass := "", ""
+	for i := range rows {
+		err := d.send(ctx, rows[i:i+1])
+		if err == nil {
+			delivered = append(delivered, rows[i].ID)
+			continue
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+		var de *deliveryError
+		class := "network"
+		if errors.As(err, &de) {
+			class = de.class
+		}
+		retry := rows[i : i+1]
+		if de.rejected() {
+			rejected++
+			if rejectClass == "" {
+				rejectClass = class
+			}
+		} else {
+			retry, transport = rows[i:], class
+		}
+		for _, r := range retry {
+			if err := tx.MarkRetry(ctx, r.ID, Backoff(r.Attempts+1), class); err != nil {
+				d.logFailure("could not schedule a retry", "db")
+				return err
+			}
+		}
+		retried += len(retry)
+		if transport != "" {
+			break
+		}
+	}
+	if len(delivered) > 0 {
+		if err := tx.MarkDelivered(ctx, delivered); err != nil {
+			d.logFailure("delivered but could not mark rows (they will be re-sent; the receiver dedupes)", "db")
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if d.Metrics != nil {
+		if len(delivered) > 0 {
+			d.Metrics.NotifyOutboxDelivered(OutcomeDelivered, len(delivered))
+		}
+		if retried > 0 {
+			d.Metrics.NotifyOutboxDelivered(OutcomeRetry, retried)
+		}
+	}
+	switch {
+	case rejected > 0:
+		d.logAt(slog.LevelError, fmt.Sprintf("monitor refused %d of %d events sent one at a time; the others were delivered or retried as usual", rejected, len(rows)), rejectClass, retried)
+	case transport != "":
+		d.logAt(slog.LevelWarn, "monitor unreachable while resending a refused batch; rows will be retried", transport, retried)
+	}
+	if firstErr != nil {
+		return firstErr
+	}
+	d.succeeded()
+	return nil
 }
 
 func (d *Dispatcher) succeeded() {
