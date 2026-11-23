@@ -321,3 +321,199 @@ func TestDispatcherRunStopsAndSetsInterval(t *testing.T) {
 		t.Fatal("dispatcher defaults changed")
 	}
 }
+
+// scripted is a receiver whose status depends on the request body and the
+// request number (1-based), recording every body.
+type scripted struct {
+	mu     sync.Mutex
+	bodies []string
+	status func(n int, body string) int
+}
+
+func (s *scripted) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	s.mu.Lock()
+	s.bodies = append(s.bodies, string(b))
+	n := len(s.bodies)
+	s.mu.Unlock()
+	w.WriteHeader(s.status(n, string(b)))
+}
+
+func scriptedRig(t *testing.T, status func(n int, body string) int) (*Dispatcher, *FakeStore, *scripted, *dispMetrics, *bytes.Buffer) {
+	t.Helper()
+	sc := &scripted{status: status}
+	srv := httptest.NewServer(sc)
+	t.Cleanup(srv.Close)
+	st := NewFakeStore(func() time.Time { return dt0 })
+	m := newDispMetrics()
+	var logs bytes.Buffer
+	d, err := New(st, srv.URL, "test-monitor-key", m, slog.New(slog.NewTextHandler(&logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.now = func() time.Time { return dt0 }
+	return d, st, sc, m, &logs
+}
+
+func ids(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = "0b3d7c6e-0000-4000-8000-0000000001" + string(rune('0'+i/10)) + string(rune('0'+i%10))
+	}
+	return out
+}
+
+// Review follow-up (AA16): one row the receiver rejects with a 4xx must not
+// drag the rest of its batch into retries.
+func TestDispatcherIsolatesRejectedRow(t *testing.T) {
+	for _, reject := range []int{http.StatusBadRequest, http.StatusUnprocessableEntity, http.StatusUnauthorized} {
+		all := ids(5)
+		poison := all[2]
+		d, st, sc, m, logs := scriptedRig(t, func(_ int, body string) int {
+			if strings.Contains(body, poison) {
+				return reject
+			}
+			return http.StatusOK
+		})
+		for _, id := range all {
+			st.Add(row(id, TypeSignup, 0), dt0)
+		}
+		if err := d.Pass(context.Background()); err == nil {
+			t.Fatalf("%d: a pass with a rejected row must report it", reject)
+		}
+		// One batch POST, then one POST per row.
+		if len(sc.bodies) != 1+len(all) {
+			t.Fatalf("%d: posts = %d", reject, len(sc.bodies))
+		}
+		for _, b := range sc.bodies[1:] {
+			var body struct{ Events []json.RawMessage }
+			if err := json.Unmarshal([]byte(b), &body); err != nil || len(body.Events) != 1 {
+				t.Fatalf("%d: resend body = %s", reject, b)
+			}
+		}
+		for _, id := range all {
+			r := st.Get(id)
+			if id == poison {
+				if r.DeliveredAt != nil || r.Attempts != 1 || !r.NextAttemptAt.Equal(dt0.Add(Backoff(1))) || r.LastError != "http_"+itoa(reject) {
+					t.Fatalf("%d: poisoned row = %+v", reject, r)
+				}
+				continue
+			}
+			if r.DeliveredAt == nil || r.Attempts != 0 || r.LastError != "" {
+				t.Fatalf("%d: healthy row %s = %+v", reject, id, r)
+			}
+		}
+		if m.delivered[OutcomeDelivered] != 4 || m.delivered[OutcomeRetry] != 1 || m.successes != 0 {
+			t.Fatalf("%d: metrics = %+v", reject, m)
+		}
+		if !strings.Contains(logs.String(), "level=ERROR") || strings.Contains(logs.String(), "test-monitor-key") {
+			t.Fatalf("%d: logs = %s", reject, logs.String())
+		}
+		// The poisoned row alone keeps backing off for ever; never dropped.
+		for i := 2; i <= 6; i++ {
+			due := st.Get(poison).NextAttemptAt
+			st.Now = func() time.Time { return due }
+			posts := len(sc.bodies)
+			if err := d.Pass(context.Background()); err == nil {
+				t.Fatalf("%d: retry %d reported success", reject, i)
+			}
+			if len(sc.bodies) != posts+1 {
+				t.Fatalf("%d: a single-row batch must not be resent (posts %d)", reject, len(sc.bodies)-posts)
+			}
+			if r := st.Get(poison); r.Attempts != i || r.DeliveredAt != nil {
+				t.Fatalf("%d: retry %d row = %+v", reject, i, r)
+			}
+		}
+		if len(st.Rows) != len(all) {
+			t.Fatalf("%d: rows = %d", reject, len(st.Rows))
+		}
+	}
+}
+
+// 5xx, 408, 429 (and network errors, TestDispatcherReceiverAbsent) keep the
+// whole-batch retry: nothing is resent row by row.
+func TestDispatcherTransientKeepsWholeBatchRetry(t *testing.T) {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable, http.StatusRequestTimeout, http.StatusTooManyRequests} {
+		d, st, sc, m, _ := scriptedRig(t, func(int, string) int { return status })
+		all := ids(3)
+		for _, id := range all {
+			st.Add(row(id, TypeSignup, 0), dt0)
+		}
+		if err := d.Pass(context.Background()); err == nil {
+			t.Fatalf("%d: pass reported success", status)
+		}
+		if len(sc.bodies) != 1 {
+			t.Fatalf("%d: posts = %d, want the batch only", status, len(sc.bodies))
+		}
+		for _, id := range all {
+			if r := st.Get(id); r.DeliveredAt != nil || r.Attempts != 1 || r.LastError != "http_"+itoa(status) {
+				t.Fatalf("%d: row = %+v", status, r)
+			}
+		}
+		if m.delivered[OutcomeRetry] != 3 || m.delivered[OutcomeDelivered] != 0 {
+			t.Fatalf("%d: metrics = %+v", status, m)
+		}
+	}
+}
+
+// A transient failure while resending row by row stops the isolation: the
+// rows already accepted are delivered, that row and the rest back off.
+func TestDispatcherIsolationStopsOnTransientFailure(t *testing.T) {
+	all := ids(4)
+	d, st, sc, m, _ := scriptedRig(t, func(n int, _ string) int {
+		switch n {
+		case 1:
+			return http.StatusBadRequest // the batch
+		case 2:
+			return http.StatusOK // row 0
+		default:
+			return http.StatusServiceUnavailable // row 1: receiver went away
+		}
+	})
+	for _, id := range all {
+		st.Add(row(id, TypeSignup, 0), dt0)
+	}
+	if err := d.Pass(context.Background()); err == nil {
+		t.Fatal("pass reported success")
+	}
+	if len(sc.bodies) != 3 {
+		t.Fatalf("posts = %d, want batch + 2 singles", len(sc.bodies))
+	}
+	if st.Get(all[0]).DeliveredAt == nil {
+		t.Fatal("the accepted row must be delivered")
+	}
+	for _, id := range all[1:] {
+		if r := st.Get(id); r.DeliveredAt != nil || r.Attempts != 1 || r.LastError != "http_503" {
+			t.Fatalf("row %s = %+v", id, r)
+		}
+	}
+	if m.delivered[OutcomeDelivered] != 1 || m.delivered[OutcomeRetry] != 3 {
+		t.Fatalf("metrics = %+v", m)
+	}
+}
+
+// A refused batch whose rows are each accepted alone (e.g. the batch was
+// over a size limit) is fully delivered and the pass succeeds.
+func TestDispatcherIsolationAllAccepted(t *testing.T) {
+	d, st, _, m, _ := scriptedRig(t, func(n int, _ string) int {
+		if n == 1 {
+			return http.StatusRequestEntityTooLarge
+		}
+		return http.StatusOK
+	})
+	all := ids(3)
+	for _, id := range all {
+		st.Add(row(id, TypeSignup, 0), dt0)
+	}
+	if err := d.Pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range all {
+		if st.Get(id).DeliveredAt == nil {
+			t.Fatalf("%s not delivered", id)
+		}
+	}
+	if m.delivered[OutcomeDelivered] != 3 || m.successes != 1 {
+		t.Fatalf("metrics = %+v", m)
+	}
+}

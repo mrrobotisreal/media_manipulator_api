@@ -148,8 +148,16 @@ func TestUpsertUserWithOutboxNoStore(t *testing.T) {
 
 // AA16: the billing transaction's SQL keeps its two properties.
 func TestBillingTxQueries(t *testing.T) {
-	if !strings.HasSuffix(strings.TrimSpace(lockUserQuery), "FOR UPDATE") {
-		t.Error("LockUser must take a row lock")
+	if !strings.HasSuffix(strings.TrimSpace(lockUserQuery), "FOR NO KEY UPDATE") {
+		t.Error("LockUser must take a FOR NO KEY UPDATE row lock")
+	}
+	// FOR NO KEY UPDATE is only safe while no billing statement writes the
+	// referenced key, mm_users.id.
+	for _, q := range []string{setStripeCustomerQuery, updateSubscriptionStateQuery, setBillingCurrencyQuery, setUserTierQuery} {
+		set := q[strings.Index(q, "SET"):strings.Index(q, "WHERE")]
+		if strings.Contains(" "+strings.ReplaceAll(set, ",", " ")+" ", " id =") {
+			t.Errorf("a billing statement writes mm_users.id: %s", q)
+		}
 	}
 	for _, want := range []string{"stripe_subscription_id IS NOT NULL", "subscription_status IN ('active', 'trialing', 'past_due')",
 		"WHEN tier = 'pro' THEN 'pro' ELSE 'premium'", "WHEN billing_currency = 'eur' THEN 'eur' ELSE 'usd'", "GROUP BY 1, 2, 3"} {

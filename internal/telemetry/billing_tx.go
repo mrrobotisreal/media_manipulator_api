@@ -18,8 +18,18 @@ import (
 
 const (
 	// lockUserQuery re-reads the account with a row lock so two webhooks for
-	// one account serialise (billing.TxStore.LockUser).
-	lockUserQuery = `SELECT ` + userColumns + ` FROM mm_users WHERE id = $1::uuid FOR UPDATE`
+	// one account serialise (billing.TxStore.LockUser). FOR NO KEY UPDATE
+	// conflicts with itself, FOR UPDATE and every UPDATE/DELETE of the row,
+	// so billing still serialises, but it does not block FOR KEY SHARE: an
+	// insert into a table whose foreign key references mm_users(id) (jobs,
+	// projects, push tokens, …) no longer waits on a webhook. Safe because no
+	// statement in this transaction writes mm_users.id, the only column other
+	// tables reference (every FK in internal/migrations targets
+	// mm_users(id)). When an UPDATE here actually changes the UNIQUE
+	// stripe_customer_id / stripe_subscription_id, Postgres upgrades that row
+	// to FOR UPDATE by itself; that only strengthens the lock for the rest of
+	// this transaction.
+	lockUserQuery = `SELECT ` + userColumns + ` FROM mm_users WHERE id = $1::uuid FOR NO KEY UPDATE`
 
 	// billingTotalsQuery: active subscribers (a subscription id and status
 	// active, trialing or past_due) by plan, interval and currency. mm_users

@@ -224,7 +224,7 @@ func (p *Processor) process(ctx context.Context, ev Event, mark bool) (string, e
 		n := note
 		if f != nil {
 			var e error
-			if n, effects, e = p.applyTx(ctx, tx, ev, f); e != nil {
+			if n, effects, e = p.applyTx(ctx, tx, ev, f, mark); e != nil {
 				return e
 			}
 		}
@@ -404,8 +404,11 @@ func (p *Processor) fetch(ctx context.Context, ev Event) (*fetched, string, erro
 // applyTx is every write of one event, on tx. It returns the note, the
 // post-commit side effects (analytics emits, the payment-failed email) in
 // their original order, and inserts the notify outbox rows the transitions
-// imply (AA16) before returning, so they commit with the writes.
-func (p *Processor) applyTx(ctx context.Context, tx TxStore, ev Event, f *fetched) (note string, effects []func(), err error) {
+// imply (AA16) before returning, so they commit with the writes. webhook is
+// set for a real Stripe event (Handle): its rows get ids derived from the
+// event id (eventOutboxID), so a retried or concurrently redelivered event
+// cannot insert a second row of the same type.
+func (p *Processor) applyTx(ctx context.Context, tx TxStore, ev Event, f *fetched, webhook bool) (note string, effects []func(), err error) {
 	sub := f.sub
 	// Re-read the account under a row lock: the lifecycle transitions below
 	// (adopted, wasTerminal, the cancelling flag) must come from the state as
@@ -426,7 +429,11 @@ func (p *Processor) applyTx(ctx context.Context, tx TxStore, ev Event, f *fetche
 	}
 	var rows []notifyoutbox.Event
 	addRow := func(typ string, payload any) {
-		rows = append(rows, notifyoutbox.Event{Type: typ, OccurredAt: p.now(), TestMode: !ev.Livemode, Payload: payload})
+		row := notifyoutbox.Event{Type: typ, OccurredAt: p.now(), TestMode: !ev.Livemode, Payload: payload}
+		if webhook {
+			row.ID = eventOutboxID(ev.ID, typ)
+		}
+		rows = append(rows, row)
 	}
 
 	// MM33: remember whose invoice this was so the status route can count paid
@@ -617,6 +624,20 @@ func planDirection(from, to string) string {
 // id makes a fact that has no stored transition idempotent: the insert is ON
 // CONFLICT (id) DO NOTHING and the receiver dedupes on id too.
 var outboxIDSpace = uuid.MustParse("6f1c1f9e-5a8e-4b8e-9d0e-aa16a0000001")
+
+// eventOutboxID is the id of the outbox row of type typ that the Stripe event
+// eventID produced: uuid v5 of the event id plus the type. The same event
+// processed twice (a Stripe retry after a rollback, two deliveries racing
+// past the mm_billing_events gate) maps to the same row and the second insert
+// is a no-op (ON CONFLICT (id) DO NOTHING). payment_failed relies on it: it is
+// not derived from a stored transition. One event yields at most one row per
+// type (the scheduled plan change has its own, schedule-derived id).
+// Synthetic events (ApplyCheckout, Resync, ApplyRetained, ApplyPlanChange)
+// have no Stripe event id and keep random ids; their rows are all
+// transition-gated under LockUser.
+func eventOutboxID(eventID, typ string) string {
+	return uuid.NewSHA1(outboxIDSpace, []byte("event:"+eventID+":"+typ)).String()
+}
 
 // scheduledPlanChange is the plan_changed row for a live schedule that will
 // switch the plan at a future phase (the MM39 Pro -> Premium downgrade):

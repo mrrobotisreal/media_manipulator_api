@@ -463,3 +463,75 @@ func TestOutboxTableMissingNeverBlocksBilling(t *testing.T) {
 		t.Fatalf("event %+v fails %v", e, m.fails)
 	}
 }
+
+// Review follow-up (AA16): a Stripe event's outbox rows have ids derived from
+// the event id and the type, so the same event processed twice (a retry
+// after a rollback, or two deliveries racing past the mm_billing_events gate
+// before either commits) yields one row per type. payment_failed is not
+// transition-gated, so without this it really would duplicate.
+func TestSameEventTwiceOneRowPerType(t *testing.T) {
+	r := outboxRig(subscribedUser(TierPro, IntervalMonthly, ""))
+	sub := activeSub(time.Now().UTC().Add(-time.Hour).Truncate(time.Second))
+	sub.PriceID, sub.Status = "price_prom", StatusPastDue
+	r.fc.PutSubscription(sub)
+	inv := `{"id":"in_1","customer":"cus_1","subscription":"sub_1","attempt_count":1,"amount_due":1500,"currency":"usd"}`
+	for i := 0; i < 2; i++ {
+		// The second pass is the racing redelivery: it got past the gate
+		// before the first one marked the event processed.
+		if e := r.store.Events["evt_twice"]; e != nil {
+			e.Processed = false
+		}
+		if err := r.deliver(t, "evt_twice", EventInvoicePaymentFailed, inv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := r.store.OutboxOf(notifyoutbox.TypePaymentFailed)
+	if len(rows) != 1 || rows[0].ID != eventOutboxID("evt_twice", notifyoutbox.TypePaymentFailed) {
+		t.Fatalf("payment_failed rows = %+v", rows)
+	}
+	seen := map[string]int{}
+	for _, e := range r.store.Outbox {
+		seen[e.Type]++
+	}
+	for typ, n := range seen {
+		if n != 1 {
+			t.Fatalf("%d rows of %s: %+v", n, typ, r.store.Outbox)
+		}
+	}
+	// A different event (a later Stripe retry of the invoice) is a new fact.
+	if err := r.deliver(t, "evt_next", EventInvoicePaymentFailed, inv); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(r.store.OutboxOf(notifyoutbox.TypePaymentFailed)); n != 2 {
+		t.Fatalf("payment_failed rows after a new event = %d", n)
+	}
+
+	// subscription_created from a checkout webhook: same rule.
+	r2 := outboxRig(freeUser())
+	s2 := activeSub(time.Now().UTC().Add(30 * 24 * time.Hour).Truncate(time.Second))
+	s2.PriceID = "price_pm"
+	r2.fc.PutSubscription(s2)
+	if err := r2.deliver(t, "evt_co", EventCheckoutCompleted, checkoutObj); err != nil {
+		t.Fatal(err)
+	}
+	created := r2.store.OutboxOf(notifyoutbox.TypeSubscriptionCreated)
+	if len(created) != 1 || created[0].ID != eventOutboxID("evt_co", notifyoutbox.TypeSubscriptionCreated) {
+		t.Fatalf("subscription_created rows = %+v", created)
+	}
+
+	// Ids differ per type and per event; synthetic paths keep random ids.
+	if eventOutboxID("evt_a", notifyoutbox.TypePaymentFailed) == eventOutboxID("evt_a", notifyoutbox.TypeSubscriptionCancelled) ||
+		eventOutboxID("evt_a", notifyoutbox.TypePaymentFailed) == eventOutboxID("evt_b", notifyoutbox.TypePaymentFailed) {
+		t.Fatal("eventOutboxID collides")
+	}
+	r3 := outboxRig(freeUser())
+	r3.fc.PutSubscription(s2)
+	cs := &CheckoutSession{ID: "cs_1", UserID: "u1", CustomerID: "cus_1", SubscriptionID: "sub_1", Paid: true}
+	if err := r3.p.ApplyCheckout(context.Background(), cs); err != nil {
+		t.Fatal(err)
+	}
+	syn := r3.store.OutboxOf(notifyoutbox.TypeSubscriptionCreated)
+	if len(syn) != 1 || syn[0].ID == eventOutboxID("checkout-return:cs_1", notifyoutbox.TypeSubscriptionCreated) {
+		t.Fatalf("synthetic rows = %+v", syn)
+	}
+}
