@@ -102,6 +102,24 @@ type Processor struct {
 	// Display is the configured price table (cfg.DisplayPrices()) the notify
 	// outbox's MRR is computed from; zero = MRR 0.
 	Display config.DisplayPrices
+	// OutboxReady reports whether mm_notify_outbox exists (probed once at
+	// boot). Nil = ready. When it reports false (the binary was deployed
+	// before the migration ran), billing skips its outbox rows, counting each
+	// in mm_notify_outbox_write_failures_total, instead of failing every
+	// webhook: a paid tier is never held back by a notification.
+	OutboxReady func() bool
+}
+
+func (p *Processor) outboxReady() bool { return p.OutboxReady == nil || p.OutboxReady() }
+
+// skipOutbox counts and logs rows not written because the table is missing.
+func (p *Processor) skipOutbox(rows []notifyoutbox.Event) {
+	for _, r := range rows {
+		notifyoutbox.RecordWriteFailure(r.Type)
+	}
+	if len(rows) > 0 {
+		p.logger().Error("billing: notify outbox table missing; rows skipped (run the migration and restart)", "rows", len(rows))
+	}
 }
 
 func (p *Processor) now() time.Time {
@@ -165,9 +183,16 @@ func (p *Processor) recordFailure(ctx context.Context, ev Event, procErr error) 
 			ErrorClass:      ErrorClass(procErr),
 		},
 	}
+	ready := p.outboxReady()
+	if !ready {
+		p.skipOutbox([]notifyoutbox.Event{row})
+	}
 	err := p.Store.WithTx(ctx, func(tx TxStore) error {
 		if err := tx.MarkBillingEvent(ctx, ev.ID, false, procErr.Error()); err != nil {
 			return err
+		}
+		if !ready {
+			return nil
 		}
 		return tx.InsertOutbox(ctx, row)
 	})
@@ -550,6 +575,10 @@ func (p *Processor) applyTx(ctx context.Context, tx TxStore, ev Event, f *fetche
 
 	// AA16: totals as this transaction sees them (after the writes above), then
 	// the rows; all commit or roll back with the event.
+	if !p.outboxReady() {
+		p.skipOutbox(rows)
+		return note, effects, nil
+	}
 	if len(totalsRows) > 0 {
 		t, err := tx.BillingTotals(ctx)
 		if err != nil {

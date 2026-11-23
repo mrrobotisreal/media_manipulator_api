@@ -426,3 +426,40 @@ func TestErrorClassClosedSet(t *testing.T) {
 		t.Error("the innermost class wins")
 	}
 }
+
+type outboxFailMetrics struct{ fails map[string]int }
+
+func (m *outboxFailMetrics) NotifyOutboxWriteFailed(t string)        { m.fails[t]++ }
+func (m *outboxFailMetrics) NotifyOutboxDelivered(string, int)       {}
+func (m *outboxFailMetrics) WorkerSucceeded(string)                  {}
+func (m *outboxFailMetrics) SetWorkerInterval(string, time.Duration) {}
+
+// Deployed before the migration: the boot probe says the table is missing,
+// so billing grants the tier as before and skips (and counts) the rows
+// instead of failing every webhook.
+func TestOutboxTableMissingNeverBlocksBilling(t *testing.T) {
+	m := &outboxFailMetrics{fails: map[string]int{}}
+	notifyoutbox.SetMetrics(m)
+	defer notifyoutbox.SetMetrics(nil)
+	r := outboxRig(freeUser())
+	r.p.OutboxReady = func() bool { return false }
+	r.store.FailOutbox = errors.New(`relation "mm_notify_outbox" does not exist`)
+	r.fc.PutSubscription(activeSub(time.Now().UTC().Add(30 * 24 * time.Hour).Truncate(time.Second)))
+	if err := r.deliver(t, "evt_nm", EventCheckoutCompleted, checkoutObj); err != nil {
+		t.Fatalf("billing must not fail on a missing outbox table: %v", err)
+	}
+	if u := r.store.User("u1"); u.Tier != TierPremium || !r.store.Events["evt_nm"].Processed {
+		t.Fatalf("user = %+v", u)
+	}
+	if len(r.store.Outbox) != 0 || m.fails[notifyoutbox.TypeSubscriptionCreated] != 1 {
+		t.Fatalf("outbox %d fails %v", len(r.store.Outbox), m.fails)
+	}
+	// The failure path stores the error without touching the outbox.
+	r.fc.GetSubErr = errors.New("stripe down")
+	if err := r.deliver(t, "evt_nm2", EventSubscriptionUpdated, subObj); err == nil {
+		t.Fatal("expected error")
+	}
+	if e := r.store.Events["evt_nm2"]; e.Processed || e.Note != "get subscription: stripe down" || m.fails[notifyoutbox.TypeBillingWebhookFailed] != 1 {
+		t.Fatalf("event %+v fails %v", e, m.fails)
+	}
+}

@@ -34,5 +34,9 @@ func newBillingHandler(cfg *config.Config, store *telemetry.Store, registry *tie
 		LiveKey: stripeLiveKey(cfg.StripeSecretKey),
 		Display: cfg.DisplayPrices(),
 	}
+	if ready := notifyOutboxTableReady(store); !ready {
+		log.Error("notify outbox: mm_notify_outbox is missing; billing skips outbox rows until the migration runs and the API restarts")
+		proc.OutboxReady = func() bool { return false }
+	}
 	return handlers.NewBillingHandler(store, client, proc, registry, cfg, log)
 }

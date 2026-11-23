@@ -98,3 +98,23 @@ func (w PoolWriter) Insert(ctx context.Context, ev Event) error {
 	defer cancel()
 	return Insert(ctx, w.Pool, ev)
 }
+
+// tableExistsSQL is the boot probe for the migration (to_regclass is NULL
+// when the relation does not exist).
+const tableExistsSQL = `SELECT to_regclass('public.mm_notify_outbox') IS NOT NULL`
+
+// TableExists probes for mm_notify_outbox. A probe error reads as "exists"
+// (the binding same-transaction behaviour stays on); only a definite "no"
+// returns false.
+func TableExists(ctx context.Context, pool *pgxpool.Pool) bool {
+	if pool == nil {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var ok bool
+	if err := pool.QueryRow(ctx, tableExistsSQL).Scan(&ok); err != nil {
+		return true
+	}
+	return ok
+}

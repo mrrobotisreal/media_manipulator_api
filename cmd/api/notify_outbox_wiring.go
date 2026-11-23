@@ -10,6 +10,7 @@ import (
 	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/metrics"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/notifyoutbox"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/telemetry"
 )
 
 // AA16 notify outbox wiring (RUNBOOK §4.22). Rows are written from deploy
@@ -57,6 +58,14 @@ func newNotifyDispatcher(cfg *config.Config, pool *pgxpool.Pool, m *metrics.Regi
 		return nil, err.Error()
 	}
 	return d, ""
+}
+
+// notifyOutboxTableReady probes once at boot whether the AA16 migration ran.
+func notifyOutboxTableReady(store *telemetry.Store) bool {
+	if store == nil || store.Pool == nil {
+		return true
+	}
+	return notifyoutbox.TableExists(context.Background(), store.Pool)
 }
 
 // stripeLiveKey reports a live-mode Stripe secret key by its prefix only
