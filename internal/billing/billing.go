@@ -71,6 +71,11 @@ type Subscription struct {
 	// VisitorID / SessionID are the browser analytics ids stamped by Checkout.
 	VisitorID string
 	SessionID string
+	// CustomerCountry is the Stripe Customer's address country (ISO 3166-1
+	// alpha-2, upper case), "" when none is on file. Read from the customer
+	// expanded on the same retrieve (AA16 outbox subscription_created.country);
+	// never stored.
+	CustomerCountry string
 	// Schedule is the attached Subscription Schedule (expanded on retrieve),
 	// nil when there is none or it is no longer live (released, canceled,
 	// completed). MM39: a Pro->Premium downgrade is a two-phase schedule.
@@ -183,6 +188,13 @@ type Event struct {
 	// They only label server_plan_changed's source; never used for state.
 	RequestID      string
 	IdempotencyKey string
+	// Livemode is the envelope's livemode (AA16): false = Stripe test mode, so
+	// the notify outbox labels the row test_mode. Synthetic events built by
+	// the processor (ApplyCheckout, Resync, ApplyRetained, ApplyPlanChange)
+	// take it from the secret key's mode (Processor.LiveKey).
+	Livemode bool
+	// AttemptCount is invoice.payment_failed's attempt_count (0 = absent).
+	AttemptCount int
 }
 
 // CheckoutRequest is everything needed to open a Checkout Session. PriceID
