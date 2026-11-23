@@ -23,6 +23,7 @@ import (
 	"github.com/mrrobotisreal/media_manipulator_api/internal/geo"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/middleware"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/models"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/notifyoutbox"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/retention"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/telemetry"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/tiers"
@@ -315,14 +316,17 @@ func (h *AccountHandler) Sync(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body) // Optional; an empty body is a valid sync.
 
-	user, created, err := h.store.UpsertUser(c.Request.Context(), telemetry.UserSyncInput{
+	// AA16: a created account also writes the notify outbox `signup` row in
+	// the same transaction (under a savepoint: a failed outbox write never
+	// fails the sync). The row carries no identity, only these facts.
+	user, created, err := h.store.UpsertUserWithOutbox(c.Request.Context(), telemetry.UserSyncInput{
 		FirebaseUID:   principal.UID,
 		Email:         principal.Email,
 		EmailVerified: principal.EmailVerified,
 		DisplayName:   body.DisplayName,
 		SignupSource:  body.SignupSource,
 		Locale:        email.NormalizeLocale(body.Locale),
-	})
+	}, h.signupOutbox(c, body.SignupSource))
 	if err != nil {
 		h.logger.Error("account: sync failed", "error", err.Error())
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not save your account"})
@@ -396,6 +400,58 @@ func (h *AccountHandler) emitSignupCompleted(c *gin.Context, firebaseUID string,
 		Context:    analyticsemit.Context("", "", "", tier),
 		Properties: props,
 	})
+}
+
+// signupOutbox builds the AA16 `signup` outbox row for a created account:
+// tier, method, platform, country and the total user count (from the same
+// transaction). No email, name or id (ADR AA-0013). The country is resolved
+// lazily, only when the account was created.
+func (h *AccountHandler) signupOutbox(c *gin.Context, signupSource string) telemetry.SignupOutboxBuilder {
+	return func(u *models.User, totalUsers int64) notifyoutbox.Event {
+		method := signupMethod(signupSource)
+		if method == "" {
+			method = "unknown"
+		}
+		tier := ""
+		if u != nil {
+			tier = u.Tier
+		}
+		return notifyoutbox.Event{
+			Type:       notifyoutbox.TypeSignup,
+			OccurredAt: time.Now().UTC(),
+			Payload: notifyoutbox.SignupPayload{
+				Tier:       tier,
+				Method:     method,
+				Platform:   platformFromUserAgent(c.GetHeader("User-Agent")),
+				Country:    h.callerCountry(c),
+				TotalUsers: totalUsers,
+			},
+		}
+	}
+}
+
+// platformFromUserAgent is the signup row's platform (AA16, proposed): no
+// header carries it, so it is web unless the User-Agent is the consumer
+// app's, `MediaManipulator/<version> (<Android|iOS> <osVersion>; <model>)`
+// (mobile-app/src/lib/userAgent.ts, ADR MA-0004), then android or ios from
+// the parenthesised OS. An app UA with an unrecognised OS reads as web.
+func platformFromUserAgent(ua string) string {
+	ua = strings.TrimSpace(ua)
+	if !strings.HasPrefix(ua, "MediaManipulator/") {
+		return "web"
+	}
+	open := strings.IndexByte(ua, '(')
+	if open < 0 {
+		return "web"
+	}
+	osName := strings.ToLower(strings.TrimSpace(ua[open+1:]))
+	switch {
+	case strings.HasPrefix(osName, "android"):
+		return "android"
+	case strings.HasPrefix(osName, "ios"):
+		return "ios"
+	}
+	return "web"
 }
 
 // signupMethod maps the client's free-text signupSource onto the closed
