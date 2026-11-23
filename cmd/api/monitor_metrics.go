@@ -11,6 +11,7 @@ import (
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/burst"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/metrics"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/notifyoutbox"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/services"
 )
 
@@ -70,6 +71,12 @@ type sqlCounter interface {
 	OpenBurstInstances(ctx context.Context) ([]openBurstInstance, error)
 }
 
+// outboxBacklogger is the collector's notify outbox read (AA16):
+// undelivered rows and the age of the oldest one.
+type outboxBacklogger interface {
+	NotifyOutboxBacklog(ctx context.Context) (pending int64, oldestSeconds float64, err error)
+}
+
 // pgMonitorQueries is the Postgres sqlCounter.
 type pgMonitorQueries struct{ pool *pgxpool.Pool }
 
@@ -90,6 +97,14 @@ func (q pgMonitorQueries) BillingWebhookUnprocessed(ctx context.Context) (int64,
 	var n int64
 	err := q.pool.QueryRow(ctx, billingWebhookUnprocessedSQL).Scan(&n)
 	return n, err
+}
+
+// NotifyOutboxBacklog reads mm_notify_outbox (notifyoutbox.BacklogSQL).
+func (q pgMonitorQueries) NotifyOutboxBacklog(ctx context.Context) (int64, float64, error) {
+	if q.pool == nil {
+		return 0, 0, errNoMonitorDB
+	}
+	return notifyoutbox.Backlog(ctx, q.pool)
 }
 
 func (q pgMonitorQueries) OpenBurstInstances(ctx context.Context) ([]openBurstInstance, error) {
@@ -122,6 +137,7 @@ type monitorCollector struct {
 	mediCap float64
 	burst   burstSpender
 	sql     sqlCounter
+	outbox  outboxBacklogger
 	normal  map[string]time.Duration
 	log     *slog.Logger
 
@@ -134,6 +150,7 @@ type monitorCollector struct {
 	// "last refreshed" guard; zero = never). For tests and logs.
 	lastBillingOK time.Time
 	lastBurstOK   time.Time
+	lastOutboxOK  time.Time
 }
 
 func newMonitorCollector(m *metrics.Registry, normal map[string]time.Duration, log *slog.Logger) *monitorCollector {
@@ -190,6 +207,16 @@ func (c *monitorCollector) refresh(parent context.Context) {
 		s := c.burst.Spent(ctx)
 		c.m.SetBurstSpend(float64(s.DayMicros)/1e6, float64(s.MonthMicros)/1e6,
 			float64(s.DayCapMicros)/1e6, float64(s.MonthCapMicros)/1e6)
+	}
+	if c.outbox != nil {
+		// AA16: frozen on error like the other SQL gauges (the table is
+		// missing until the migration runs: one WARN per 10 min at most).
+		if n, oldest, err := c.outbox.NotifyOutboxBacklog(ctx); err != nil {
+			c.warn("notify outbox backlog query failed; gauges keep their last value", err)
+		} else {
+			c.m.SetNotifyOutboxBacklog(n, oldest)
+			c.lastOutboxOK = now
+		}
 	}
 	if c.sql == nil {
 		return
@@ -263,6 +290,7 @@ func startMonitorMetrics(ctx context.Context, m *metrics.Registry, jobs *service
 	c.burst = monitorBurstLedger
 	if pool != nil {
 		c.sql = pgMonitorQueries{pool: pool}
+		c.outbox = pgMonitorQueries{pool: pool}
 	}
 	go c.run(ctx, monitorRefreshEvery)
 	return c

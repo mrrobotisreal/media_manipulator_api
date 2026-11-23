@@ -226,3 +226,18 @@ func TestBurstRunsPurgeNeverTouchesLiveRows(t *testing.T) {
 		t.Error("must be a bounded DELETE")
 	}
 }
+
+// AA16: the notify outbox sweep only ever deletes DELIVERED rows; a pending
+// row is never dropped.
+func TestPurgeNotifyOutboxOnlyDelivered(t *testing.T) {
+	r, ok := purgeRules[PurgeNotifyOutbox]
+	if !ok || r.table != "mm_notify_outbox" || r.set != "" {
+		t.Fatal("notify_outbox rule missing or not a DELETE")
+	}
+	if r.where != "delivered_at IS NOT NULL AND delivered_at < $1" {
+		t.Errorf("where = %s", r.where)
+	}
+	if !strings.HasPrefix(purgeSQL(r), "DELETE FROM mm_notify_outbox") {
+		t.Error("must be a bounded DELETE")
+	}
+}

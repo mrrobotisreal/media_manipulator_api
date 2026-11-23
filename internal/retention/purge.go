@@ -19,9 +19,11 @@ const (
 	AssistantUsageRetentionMonths = 13
 	// BurstRunsRetentionDays keeps the content-free burst_runs ledger (MM124).
 	BurstRunsRetentionDays = 400
-	PurgeBatchRows         = 5000
-	PurgeInterval          = time.Hour
-	maxPurgeBatchesPerRule = 200
+	// NotifyOutboxRetentionDays keeps DELIVERED notify outbox rows (AA16).
+	NotifyOutboxRetentionDays = 30
+	PurgeBatchRows            = 5000
+	PurgeInterval             = time.Hour
+	maxPurgeBatchesPerRule    = 200
 )
 
 // PurgeStore is the slice of *telemetry.Store the purger uses.
@@ -73,6 +75,8 @@ func Cutoff(rule string, now time.Time) time.Time {
 		return day(LedgerAuditRetentionDays)
 	case telemetry.PurgeBurstRuns:
 		return day(BurstRunsRetentionDays)
+	case telemetry.PurgeNotifyOutbox:
+		return day(NotifyOutboxRetentionDays)
 	case telemetry.PurgeAssistantUsage:
 		// 13 months, the analytics lifecycle (MM104).
 		return now.AddDate(0, -AssistantUsageRetentionMonths, 0)

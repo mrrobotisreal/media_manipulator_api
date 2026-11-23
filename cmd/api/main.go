@@ -46,6 +46,7 @@ import (
 	"github.com/mrrobotisreal/media_manipulator_api/internal/metrics"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/middleware"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/models"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/notifyoutbox"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/redisx"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/retention"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/services"
@@ -396,6 +397,10 @@ func main() {
 	// MM85: POST /api/contact mails the form through the same sender; with
 	// email disabled it answers 503 contact_unavailable.
 	contactHandler = handlers.NewContactHandler(emailSender, cfg.ContactTo, logging)
+	// AA16: contact_submitted goes to the notify outbox after a successful send.
+	if pool != nil {
+		contactHandler.SetOutbox(notifyoutbox.PoolWriter{Pool: pool})
+	}
 	accountHandler.SetMailer(emailSvc)
 	// MA23: push before email when PUSH_ENABLED; otherwise email only, as before.
 	jobManager.SetJobFinishedNotifier(buildJobNotifier(ctx, cfg, store, emailSvc, analyticsEmitter, metricsReg, logging, newFCMSender))
@@ -433,6 +438,10 @@ func main() {
 	// conversation deletes use the same user-delete sweeper as the others.
 	assistantHandler = newAssistantHandler(ctx, cfg, store, tierRegistry,
 		newUserDeleteSweeper(cfg, store, jobManager, s3Client, metricsReg, logging), logging)
+
+	// AA16: notify outbox dispatcher (notify_outbox_wiring.go), dark behind
+	// NOTIFY_OUTBOX_ENABLED; rows are written regardless.
+	startNotifyOutbox(ctx, cfg, pool, metricsReg, logging)
 
 	// AA09: the monitor-metrics collector (monitor_metrics.go), every 30 s with a
 	// 3 s timeout per pass; never per scrape. Runs only when /metrics is served.

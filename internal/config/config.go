@@ -162,11 +162,21 @@ type Config struct {
 	MetricsEnabled bool
 	// JobsNormalSeconds is JOBS_NORMAL_SECONDS (AA09): per-family overrides of
 	// the normal job durations behind mm_jobs_overdue (jobs.go). nil = defaults.
-	JobsNormalSeconds  map[string]int
-	PProfEnabled       bool
-	AdminDebugBindAddr string
-	LogLevel           string
-	LogFormat          string
+	JobsNormalSeconds map[string]int
+	// Notify outbox (AA16, RUNBOOK §4.22). Rows are written from deploy;
+	// NotifyOutboxEnabled (NOTIFY_OUTBOX_ENABLED, default false) starts the
+	// dispatcher that POSTs them to {NotifyAnalyticsURL}/v1/monitor/events
+	// (NOTIFY_ANALYTICS_URL, default http://127.0.0.1:59998) with header
+	// X-MM-Monitor-Key: NotifyMonitorKey. NotifyMonitorKey
+	// (NOTIFY_MONITOR_KEY) is a SECRET: never log it. Empty with the flag on
+	// = ERROR at boot, no dispatcher, rows keep accumulating.
+	NotifyOutboxEnabled bool
+	NotifyAnalyticsURL  string
+	NotifyMonitorKey    string
+	PProfEnabled        bool
+	AdminDebugBindAddr  string
+	LogLevel            string
+	LogFormat           string
 
 	// Rate limiting
 	RateLimitEnabled    bool
@@ -823,12 +833,15 @@ func Load() *Config {
 		RetentionJobMapMaxAge:      time.Duration(getEnvInt("RETENTION_JOB_MAP_MAX_AGE_HOURS", 24)) * time.Hour,
 
 		// Observability
-		MetricsEnabled:     getEnvBool("METRICS_ENABLED", true),
-		JobsNormalSeconds:  loadJobsNormalSeconds(),
-		PProfEnabled:       getEnvBool("PPROF_ENABLED", false),
-		AdminDebugBindAddr: getEnv("ADMIN_DEBUG_BIND_ADDR", ""),
-		LogLevel:           getEnv("LOG_LEVEL", "info"),
-		LogFormat:          getEnv("LOG_FORMAT", "json"),
+		MetricsEnabled:      getEnvBool("METRICS_ENABLED", true),
+		JobsNormalSeconds:   loadJobsNormalSeconds(),
+		NotifyOutboxEnabled: getEnvBool("NOTIFY_OUTBOX_ENABLED", false),
+		NotifyAnalyticsURL:  strings.TrimSpace(getEnv("NOTIFY_ANALYTICS_URL", "http://127.0.0.1:59998")),
+		NotifyMonitorKey:    strings.TrimSpace(getEnv("NOTIFY_MONITOR_KEY", "")),
+		PProfEnabled:        getEnvBool("PPROF_ENABLED", false),
+		AdminDebugBindAddr:  getEnv("ADMIN_DEBUG_BIND_ADDR", ""),
+		LogLevel:            getEnv("LOG_LEVEL", "info"),
+		LogFormat:           getEnv("LOG_FORMAT", "json"),
 
 		// Rate limiting
 		RateLimitEnabled:                        getEnvBool("RATE_LIMIT_ENABLED", true),

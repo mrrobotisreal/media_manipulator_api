@@ -30,6 +30,9 @@ func newBillingHandler(cfg *config.Config, store *telemetry.Store, registry *tie
 		Prices:  billing.NewPriceTiers(cfg),
 		Metrics: metricsReg,
 		Log:     log,
+		// AA16: synthetic events take test_mode from the key's mode (prefix only).
+		LiveKey: stripeLiveKey(cfg.StripeSecretKey),
+		Display: cfg.DisplayPrices(),
 	}
 	return handlers.NewBillingHandler(store, client, proc, registry, cfg, log)
 }
