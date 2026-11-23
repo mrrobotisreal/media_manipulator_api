@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/email"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/notifyoutbox"
 )
 
 // MM85: the public contact form.
@@ -24,7 +25,8 @@ import (
 //	  -> 503 {error:"contact_unavailable"}        email disabled (EMAIL_ENABLED=false)
 //	  -> 502 {error:"contact_send_failed"}        provider refused or timed out
 //
-// The email is the record: no database row, no quota charge. Abuse control is
+// The email is the record: no business row, no quota charge. AA16: after a
+// successful send a notify outbox row (topic + reference only) is written. Abuse control is
 // the honeypot plus the `contact` limiter bucket (CONTACT_PER_SESSION_PER_HOUR,
 // CONTACT_PER_IP_PER_HOUR), applied by cmd/api's routeLimitDispatcher before
 // this handler runs.
@@ -57,6 +59,46 @@ type ContactHandler struct {
 	to     string
 	log    *slog.Logger
 	newRef func() string
+	// outbox receives the AA16 contact_submitted row after a successful send.
+	// nil = none.
+	outbox OutboxWriter
+}
+
+// OutboxWriter writes one notify outbox row on its own (no surrounding
+// transaction). notifyoutbox.PoolWriter implements it.
+type OutboxWriter interface {
+	Insert(ctx context.Context, ev notifyoutbox.Event) error
+}
+
+// SetOutbox attaches the notify outbox (AA16). Nil-safe on both sides.
+func (h *ContactHandler) SetOutbox(w OutboxWriter) {
+	if h != nil {
+		h.outbox = w
+	}
+}
+
+// contactOutboxWindow bounds the after-send outbox insert.
+const contactOutboxWindow = 3 * time.Second
+
+// recordContactOutbox writes contact_submitted (topic + reference only; the
+// message, name and address stay in the email). The send is the business
+// result and there is no business row to join, so this runs after a
+// successful send, best effort: a failure is logged (reference only) and
+// counted by the writer, and never changes the 202.
+func (h *ContactHandler) recordContactOutbox(ctx context.Context, topic, ref string) {
+	if h.outbox == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), contactOutboxWindow)
+	defer cancel()
+	err := h.outbox.Insert(ctx, notifyoutbox.Event{
+		Type:       notifyoutbox.TypeContactSubmitted,
+		OccurredAt: time.Now().UTC(),
+		Payload:    notifyoutbox.ContactSubmittedPayload{Topic: topic, Reference: ref},
+	})
+	if err != nil {
+		h.log.Warn("contact: notify outbox row not written", "reference", ref, "error", err.Error())
+	}
 }
 
 // NewContactHandler builds the handler. to defaults to the support mailbox.
@@ -134,6 +176,7 @@ func (h *ContactHandler) Submit(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "contact_send_failed"})
 		return
 	}
+	h.recordContactOutbox(c.Request.Context(), form.subject, ref)
 	c.JSON(http.StatusAccepted, gin.H{"reference": ref})
 }
 

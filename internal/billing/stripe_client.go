@@ -162,6 +162,9 @@ func (c *stripeClient) GetSubscription(ctx context.Context, id string) (*Subscri
 	// MM39: the schedule rides along on the same call, so billing status reads
 	// pendingPlan without a second Stripe request.
 	p.AddExpand("schedule")
+	// AA16: the customer rides along too, for its address country only (the
+	// outbox subscription_created.country); nothing else of it is read.
+	p.AddExpand("customer")
 	s, err := c.sc.V1Subscriptions.Retrieve(ctx, id, p)
 	if err != nil {
 		return nil, wrapErr(err)
@@ -180,6 +183,11 @@ func toSubscription(s *stripe.Subscription) *Subscription {
 	}
 	if s.Customer != nil {
 		out.CustomerID = s.Customer.ID
+		if a := s.Customer.Address; a != nil {
+			if cc := strings.ToUpper(strings.TrimSpace(a.Country)); len(cc) == 2 {
+				out.CustomerCountry = cc
+			}
+		}
 	}
 	// MM69: the Subscription's own currency is the one it bills in. The item
 	// price's `currency` is only the multi-currency Price's default (usd).
@@ -448,6 +456,8 @@ func constructEvent(secret string, payload []byte, signatureHeader string) (Even
 	if e.Request != nil {
 		ev.RequestID, ev.IdempotencyKey = e.Request.ID, e.Request.IdempotencyKey
 	}
+	// AA16: test-mode events are labelled in the notify outbox, never excluded.
+	ev.Livemode = e.Livemode
 	return ev, nil
 }
 

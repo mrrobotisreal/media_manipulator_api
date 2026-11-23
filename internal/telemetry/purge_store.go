@@ -23,6 +23,9 @@ const (
 	PurgeAssistantUsage = "assistant_usage"
 	// PurgeBurstRuns (MM124): content-free burst_runs ledger rows, kept 400 days.
 	PurgeBurstRuns = "burst_runs"
+	// PurgeNotifyOutbox (AA16): delivered notify outbox rows, kept 30 days.
+	// An undelivered row is never swept.
+	PurgeNotifyOutbox = "notify_outbox"
 )
 
 type purgeRule struct {
@@ -53,11 +56,13 @@ var purgeRules = map[string]purgeRule{
 	PurgeAssistantUsage: {table: "assistant_usage_events", where: "created_at < $1"},
 	// cutoff = now - 400 d (MM124): only terminated runs; a live row is never swept.
 	PurgeBurstRuns: {table: "burst_runs", where: "terminated_at IS NOT NULL AND offered_at < $1"},
+	// cutoff = now - 30 d (AA16): only delivered rows; a pending row is never swept.
+	PurgeNotifyOutbox: {table: "mm_notify_outbox", where: "delivered_at IS NOT NULL AND delivered_at < $1"},
 }
 
 // PurgeRuleNames lists the rules in the order the purger runs them.
 func PurgeRuleNames() []string {
-	return []string{PurgeUsageCounters, PurgeSafetyIncident, PurgeAPIRequestIPs, PurgeRateLimitIPs, PurgeCleanupRuns, PurgeLedgerDeleted, PurgeAccountDeletes, PurgeAssistantUsage, PurgeBurstRuns}
+	return []string{PurgeUsageCounters, PurgeSafetyIncident, PurgeAPIRequestIPs, PurgeRateLimitIPs, PurgeCleanupRuns, PurgeLedgerDeleted, PurgeAccountDeletes, PurgeAssistantUsage, PurgeBurstRuns, PurgeNotifyOutbox}
 }
 
 func purgeSQL(r purgeRule) string {

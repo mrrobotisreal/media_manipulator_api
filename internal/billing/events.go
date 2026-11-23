@@ -40,6 +40,7 @@ type rawObject struct {
 	AmountPaid        *int64            `json:"amount_paid"`
 	AmountDue         *int64            `json:"amount_due"`
 	Currency          string            `json:"currency"`
+	AttemptCount      *int64            `json:"attempt_count"`
 	Metadata          map[string]string `json:"metadata"`
 	Parent            *struct {
 		SubscriptionDetails *struct {
@@ -120,6 +121,9 @@ func parseEvent(id, typ string, raw json.RawMessage) (Event, error) {
 		ev.AmountPaidCents = obj.AmountPaid
 		ev.AmountDueCents = obj.AmountDue
 		ev.Currency = strings.ToLower(strings.TrimSpace(obj.Currency))
+		if obj.AttemptCount != nil && *obj.AttemptCount > 0 {
+			ev.AttemptCount = int(*obj.AttemptCount)
+		}
 		if obj.Parent != nil && obj.Parent.SubscriptionDetails != nil {
 			if s := string(obj.Parent.SubscriptionDetails.Subscription); s != "" {
 				ev.SubscriptionID = s

@@ -164,25 +164,38 @@ func (s *Store) SetUserTier(ctx context.Context, firebaseUID, tier, source, gran
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	const update = `
+	user, err := setUserTierTx(ctx, tx, firebaseUID, tier, source, grantedBy, reason, expiresAt)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return user, nil
+}
+
+const (
+	setUserTierQuery = `
 UPDATE mm_users
 SET tier = $2, tier_source = $3, tier_expires_at = $4, updated_at = now()
 WHERE firebase_uid = $1
 RETURNING ` + userColumns
+	tierGrantAuditQuery = `
+INSERT INTO mm_tier_grants (user_id, tier, granted_by, reason, expires_at)
+VALUES ($1, $2, $3, nullif($4, ''), $5)`
+)
 
-	user, err := scanUser(tx.QueryRow(ctx, update, firebaseUID, tier, source, expiresAt))
+// setUserTierTx is SetUserTier's body on a caller's transaction (AA16): the
+// pool variant above wraps it in its own transaction (cmd/grant-tier, admin
+// grants), and the billing processor runs it inside the webhook's one
+// transaction so the tier, its audit row and the notify outbox row commit
+// together. Either way the tier and its audit row are never split.
+func setUserTierTx(ctx context.Context, tx pgx.Tx, firebaseUID, tier, source, grantedBy, reason string, expiresAt *time.Time) (*models.User, error) {
+	user, err := scanUser(tx.QueryRow(ctx, setUserTierQuery, firebaseUID, tier, source, expiresAt))
 	if err != nil {
 		return nil, err
 	}
-
-	const audit = `
-INSERT INTO mm_tier_grants (user_id, tier, granted_by, reason, expires_at)
-VALUES ($1, $2, $3, nullif($4, ''), $5)`
-	if _, err := tx.Exec(ctx, audit, user.ID, tier, grantedBy, reason, expiresAt); err != nil {
-		return nil, err
-	}
-
-	if err := tx.Commit(ctx); err != nil {
+	if _, err := tx.Exec(ctx, tierGrantAuditQuery, user.ID, tier, grantedBy, reason, expiresAt); err != nil {
 		return nil, err
 	}
 	return user, nil

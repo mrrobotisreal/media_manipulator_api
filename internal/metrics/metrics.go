@@ -60,6 +60,12 @@ type Registry struct {
 	burstOrphanInstances   prometheus.Gauge
 	workerLastSuccess      *prometheus.GaugeVec
 	workerInterval         *prometheus.GaugeVec
+
+	// AA16 notify outbox.
+	notifyOutboxPending       prometheus.Gauge
+	notifyOutboxOldest        prometheus.Gauge
+	notifyOutboxDeliveries    *prometheus.CounterVec
+	notifyOutboxWriteFailures *prometheus.CounterVec
 }
 
 // Worker label values of mm_worker_last_success_timestamp_seconds and
@@ -275,7 +281,25 @@ func New() *Registry {
 		Help: "A background worker's configured interval in seconds, by worker (AA09).",
 	}, []string{"worker"})
 
+	r.notifyOutboxPending = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "mm_notify_outbox_pending",
+		Help: "Undelivered mm_notify_outbox rows; keeps its last value while the database is unreachable (AA16).",
+	})
+	r.notifyOutboxOldest = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "mm_notify_outbox_oldest_seconds",
+		Help: "Age in seconds of the oldest undelivered mm_notify_outbox row; 0 when none (AA16).",
+	})
+	r.notifyOutboxDeliveries = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "mm_notify_outbox_deliveries_total",
+		Help: "Outbox rows the dispatcher handled, by outcome: delivered (2xx) or retry (AA16).",
+	}, []string{"outcome"})
+	r.notifyOutboxWriteFailures = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "mm_notify_outbox_write_failures_total",
+		Help: "Failed mm_notify_outbox inserts, by event type (AA16). A billing failure also fails its webhook (Stripe retries).",
+	}, []string{"type"})
+
 	reg.MustRegister(
+		r.notifyOutboxPending, r.notifyOutboxOldest, r.notifyOutboxDeliveries, r.notifyOutboxWriteFailures,
 		r.jobsOverdue, r.jobOldestProcessing, r.gpuQueueDepth,
 		r.billingWebhookUnproc, r.billingWebhookFailures,
 		r.assistantSpend, r.assistantSpendCap, r.burstSpend, r.burstSpendCap,
@@ -645,6 +669,33 @@ func (r *Registry) WorkerSucceeded(worker string) {
 		return
 	}
 	r.workerLastSuccess.WithLabelValues(worker).SetToCurrentTime()
+}
+
+// SetNotifyOutboxBacklog sets mm_notify_outbox_pending and _oldest_seconds.
+func (r *Registry) SetNotifyOutboxBacklog(pending int64, oldestSeconds float64) {
+	if r == nil {
+		return
+	}
+	r.notifyOutboxPending.Set(float64(pending))
+	r.notifyOutboxOldest.Set(oldestSeconds)
+}
+
+// NotifyOutboxDelivered counts n rows with one dispatcher outcome
+// (delivered | retry).
+func (r *Registry) NotifyOutboxDelivered(outcome string, n int) {
+	if r == nil || n <= 0 {
+		return
+	}
+	r.notifyOutboxDeliveries.WithLabelValues(outcome).Add(float64(n))
+}
+
+// NotifyOutboxWriteFailed counts one failed outbox insert of eventType (one
+// of the seven outbox types, else "other").
+func (r *Registry) NotifyOutboxWriteFailed(eventType string) {
+	if r == nil {
+		return
+	}
+	r.notifyOutboxWriteFailures.WithLabelValues(eventType).Inc()
 }
 
 // SetWorkerInterval sets mm_worker_interval_seconds{worker}.

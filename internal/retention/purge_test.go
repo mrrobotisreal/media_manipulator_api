@@ -154,3 +154,17 @@ func TestBurstRunsPurgeRule(t *testing.T) {
 		t.Errorf("burst_runs purged %d, want 9", got[telemetry.PurgeBurstRuns])
 	}
 }
+
+// AA16: delivered notify outbox rows are swept after 30 days.
+func TestPurgeRuleNotifyOutbox(t *testing.T) {
+	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+	if got, want := Cutoff(telemetry.PurgeNotifyOutbox, now), now.AddDate(0, 0, -30); !got.Equal(want) {
+		t.Errorf("cutoff %v want %v", got, want)
+	}
+	f := &fakePurgeDB{rows: map[string]int64{telemetry.PurgeNotifyOutbox: 4}}
+	p := NewPurger(f, nil)
+	p.SetClock(func() time.Time { return now })
+	if got := p.Run(t.Context(), false); got[telemetry.PurgeNotifyOutbox] != 4 {
+		t.Errorf("notify_outbox purged %d, want 4", got[telemetry.PurgeNotifyOutbox])
+	}
+}
