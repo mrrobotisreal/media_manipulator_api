@@ -7,8 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/mrrobotisreal/media_manipulator_api/internal/analyticsemit"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/models"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/notifyoutbox"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/tiers"
 )
 
@@ -31,6 +35,10 @@ type Store interface {
 	// CountPaidPeriods counts processed, attributed invoice.paid events for this
 	// user and subscription: the periods paid so far. No Stripe call.
 	CountPaidPeriods(ctx context.Context, userID, subscriptionID string) (int, error)
+	// WithTx runs fn in ONE database transaction (AA16): it commits when fn
+	// returns nil and rolls everything back otherwise. The processor never
+	// calls Stripe inside fn.
+	WithTx(ctx context.Context, fn func(tx TxStore) error) error
 }
 
 // Emitter is the slice of *analyticsemit.Emitter the processor uses. A nil
@@ -86,6 +94,14 @@ type Processor struct {
 	Log     *slog.Logger
 	// Now is injectable for tests.
 	Now func() time.Time
+	// LiveKey is the Stripe secret key's mode (strings.HasPrefix(key,
+	// "sk_live_"), set at wiring; the key itself never reaches the processor).
+	// Synthetic events, which have no Stripe envelope, take Livemode from it
+	// so the notify outbox labels test-mode traffic (AA16).
+	LiveKey bool
+	// Display is the configured price table (cfg.DisplayPrices()) the notify
+	// outbox's MRR is computed from; zero = MRR 0.
+	Display config.DisplayPrices
 }
 
 func (p *Processor) now() time.Time {
@@ -109,6 +125,13 @@ const (
 
 // Handle processes one verified event. A nil return means "acknowledge with
 // 200"; an error means 500 so Stripe retries (the error text is stored).
+//
+// Transaction boundary (AA16): InsertBillingEvent (the idempotency gate) runs
+// on its own, then every Stripe read happens in fetch with no transaction
+// open, then ONE transaction holds all the writes (applyTx), the notify outbox
+// rows they imply and the processed mark. If any of it fails, all of it rolls
+// back and a second small transaction stores the error on the event and writes
+// a billing_webhook_failed outbox row (recordFailure).
 func (p *Processor) Handle(ctx context.Context, ev Event) error {
 	done, err := p.Store.InsertBillingEvent(ctx, ev.ID, ev.Type)
 	if err != nil {
@@ -117,20 +140,84 @@ func (p *Processor) Handle(ctx context.Context, ev Event) error {
 	if done {
 		return nil // replay: exactly-once effect
 	}
-	note, err := p.apply(ctx, ev)
-	if err != nil {
+	if _, err := p.process(ctx, ev, true); err != nil {
 		if p.Metrics != nil {
 			p.Metrics.BillingWebhookFailure(webhookFailureType(ev.Type))
 		}
-		if mErr := p.Store.MarkBillingEvent(ctx, ev.ID, false, err.Error()); mErr != nil {
-			p.logger().Warn("billing: could not store event error", "eventId", ev.ID, "error", mErr.Error())
-		}
+		p.recordFailure(ctx, ev, err)
 		return err
 	}
-	if mErr := p.Store.MarkBillingEvent(ctx, ev.ID, true, note); mErr != nil {
-		return fmt.Errorf("mark billing event: %w", mErr)
-	}
 	return nil
+}
+
+// recordFailure stores the processing error on the event (processed_at stays
+// NULL so Stripe's retry reprocesses) and, in the same transaction, the
+// billing_webhook_failed outbox row (error class only, never the text). If
+// that transaction fails (for example the outbox table is missing), the
+// error is still stored on its own, as before AA16.
+func (p *Processor) recordFailure(ctx context.Context, ev Event, procErr error) {
+	row := notifyoutbox.Event{
+		Type:       notifyoutbox.TypeBillingWebhookFailed,
+		OccurredAt: p.now(),
+		TestMode:   !ev.Livemode,
+		Payload: notifyoutbox.BillingWebhookFailedPayload{
+			StripeEventType: webhookFailureType(ev.Type),
+			ErrorClass:      ErrorClass(procErr),
+		},
+	}
+	err := p.Store.WithTx(ctx, func(tx TxStore) error {
+		if err := tx.MarkBillingEvent(ctx, ev.ID, false, procErr.Error()); err != nil {
+			return err
+		}
+		return tx.InsertOutbox(ctx, row)
+	})
+	if err == nil {
+		return
+	}
+	p.logger().Warn("billing: could not record the failure with its outbox row; storing the error alone", "eventId", ev.ID, "error", err.Error())
+	if mErr := p.Store.MarkBillingEvent(ctx, ev.ID, false, procErr.Error()); mErr != nil {
+		p.logger().Warn("billing: could not store event error", "eventId", ev.ID, "error", mErr.Error())
+	}
+}
+
+// process is fetch (network, no transaction) then applyTx in one
+// transaction, plus the processed mark when mark is set (webhooks; the
+// synthetic Apply* paths bypass mm_billing_events). Analytics emits and the
+// payment-failed email run only after the commit, so nothing is reported for
+// an effect that rolled back.
+func (p *Processor) process(ctx context.Context, ev Event, mark bool) (string, error) {
+	f, note, err := p.fetch(ctx, ev)
+	if err != nil {
+		return "", err
+	}
+	if f == nil && !mark {
+		return note, nil
+	}
+	var effects []func()
+	err = p.Store.WithTx(ctx, func(tx TxStore) error {
+		effects = nil
+		n := note
+		if f != nil {
+			var e error
+			if n, effects, e = p.applyTx(ctx, tx, ev, f); e != nil {
+				return e
+			}
+		}
+		if mark {
+			if e := tx.MarkBillingEvent(ctx, ev.ID, true, n); e != nil {
+				return classed(notifyoutbox.ErrorClassDBWrite, fmt.Errorf("mark billing event: %w", e))
+			}
+		}
+		note = n
+		return nil
+	})
+	if err != nil {
+		return "", classed(notifyoutbox.ErrorClassDBWrite, err)
+	}
+	for _, fx := range effects {
+		fx()
+	}
+	return note, nil
 }
 
 // ApplyCheckout applies a paid Checkout Session's subscription directly, the
@@ -143,13 +230,14 @@ func (p *Processor) ApplyCheckout(ctx context.Context, sess *CheckoutSession) er
 	if sess == nil || !sess.Paid || sess.SubscriptionID == "" {
 		return nil
 	}
-	_, err := p.apply(ctx, Event{
+	_, err := p.process(ctx, Event{
 		ID:             "checkout-return:" + sess.ID,
 		Type:           EventCheckoutCompleted,
 		CustomerID:     sess.CustomerID,
 		SubscriptionID: sess.SubscriptionID,
 		UserID:         sess.UserID,
-	})
+		Livemode:       p.LiveKey,
+	}, false)
 	return err
 }
 
@@ -160,13 +248,14 @@ func (p *Processor) Resync(ctx context.Context, sub *Subscription, userID string
 	if sub == nil || sub.ID == "" {
 		return nil
 	}
-	_, err := p.apply(ctx, Event{
+	_, err := p.process(ctx, Event{
 		ID:             "status-resync:" + sub.ID,
 		Type:           EventSubscriptionUpdated,
 		CustomerID:     sub.CustomerID,
 		SubscriptionID: sub.ID,
 		UserID:         userID,
-	})
+		Livemode:       p.LiveKey,
+	}, false)
 	return err
 }
 
@@ -178,13 +267,14 @@ func (p *Processor) ApplyRetained(ctx context.Context, sub *Subscription, userID
 	if sub == nil || sub.ID == "" {
 		return nil
 	}
-	if _, err := p.apply(ctx, Event{
+	if _, err := p.process(ctx, Event{
 		ID:             "retain:" + sub.ID,
 		Type:           EventSubscriptionUpdated,
 		CustomerID:     sub.CustomerID,
 		SubscriptionID: sub.ID,
 		UserID:         userID,
-	}); err != nil {
+		Livemode:       p.LiveKey,
+	}, false); err != nil {
 		return err
 	}
 	if p.Emitter != nil {
@@ -208,14 +298,15 @@ func (p *Processor) ApplyPlanChange(ctx context.Context, sub *Subscription, user
 	if sub == nil || sub.ID == "" {
 		return nil
 	}
-	_, err := p.apply(ctx, Event{
+	_, err := p.process(ctx, Event{
 		ID:             "change-plan:" + sub.ID + ":" + sub.PriceID,
 		Type:           EventSubscriptionUpdated,
 		CustomerID:     sub.CustomerID,
 		SubscriptionID: sub.ID,
 		UserID:         userID,
 		IdempotencyKey: PlanChangeKeyPrefix + sub.ID,
-	})
+		Livemode:       p.LiveKey,
+	}, false)
 	return err
 }
 
@@ -250,28 +341,67 @@ func (p *Processor) logger() *slog.Logger {
 	return slog.Default()
 }
 
-func (p *Processor) apply(ctx context.Context, ev Event) (note string, err error) {
+// fetched is what fetch read before any transaction opens.
+type fetched struct {
+	sub  *Subscription
+	user *models.User
+}
+
+// fetch is every network and lookup step: the Stripe re-fetch and the user
+// resolution. No transaction is open while Stripe is called. A nil *fetched
+// with a note means "processed on purpose, nothing to write".
+func (p *Processor) fetch(ctx context.Context, ev Event) (*fetched, string, error) {
 	if !IsHandledEvent(ev.Type) {
-		return NoteUnhandledType, nil
+		return nil, NoteUnhandledType, nil
 	}
 	if ev.SubscriptionID == "" {
-		return NoteNoSubscription, nil
+		return nil, NoteNoSubscription, nil
 	}
 
 	// Re-fetch: the event body is never trusted for state, which also makes
 	// out-of-order delivery converge on whatever Stripe says right now.
 	sub, err := p.Client.GetSubscription(ctx, ev.SubscriptionID)
 	if err != nil {
-		return "", fmt.Errorf("get subscription: %w", err)
+		return nil, "", classed(notifyoutbox.ErrorClassStripeFetch, fmt.Errorf("get subscription: %w", err))
 	}
 
 	user, err := p.resolveUser(ctx, ev, sub)
 	if err != nil {
-		return "", err
+		return nil, "", classed(notifyoutbox.ErrorClassUserResolve, err)
 	}
 	if user == nil {
 		p.logger().Warn("billing: event for unknown user", "eventId", ev.ID, "type", ev.Type)
-		return NoteUnknownUser, nil
+		return nil, NoteUnknownUser, nil
+	}
+	return &fetched{sub: sub, user: user}, "", nil
+}
+
+// applyTx is every write of one event, on tx. It returns the note, the
+// post-commit side effects (analytics emits, the payment-failed email) in
+// their original order, and inserts the notify outbox rows the transitions
+// imply (AA16) before returning, so they commit with the writes.
+func (p *Processor) applyTx(ctx context.Context, tx TxStore, ev Event, f *fetched) (note string, effects []func(), err error) {
+	sub := f.sub
+	// Re-read the account under a row lock: the lifecycle transitions below
+	// (adopted, wasTerminal, the cancelling flag) must come from the state as
+	// this transaction sees it, so two concurrent deliveries for one account
+	// (e.g. the checkout return and the checkout webhook) cannot both report
+	// a new subscriber.
+	user, err := tx.LockUser(ctx, f.user.ID)
+	if err != nil {
+		return "", nil, classed(notifyoutbox.ErrorClassUserResolve, fmt.Errorf("lock user: %w", err))
+	}
+	if user == nil {
+		p.logger().Warn("billing: event for unknown user", "eventId", ev.ID, "type", ev.Type)
+		return NoteUnknownUser, nil, nil
+	}
+	emit := func(name string, props map[string]any, tier string) {
+		u := user
+		effects = append(effects, func() { p.emit(ev, sub, u, name, props, tier) })
+	}
+	var rows []notifyoutbox.Event
+	addRow := func(typ string, payload any) {
+		rows = append(rows, notifyoutbox.Event{Type: typ, OccurredAt: p.now(), TestMode: !ev.Livemode, Payload: payload})
 	}
 
 	// MM33: remember whose invoice this was so the status route can count paid
@@ -279,14 +409,14 @@ func (p *Processor) apply(ctx context.Context, ev Event) (note string, err error
 	// tier handling, but it is retried by Stripe like any other error so the
 	// count never silently misses a period.
 	if ev.Type == EventInvoicePaid {
-		if err := p.Store.AttributeBillingEvent(ctx, ev.ID, user.ID, sub.ID); err != nil {
-			return "", fmt.Errorf("attribute billing event: %w", err)
+		if err := tx.AttributeBillingEvent(ctx, ev.ID, user.ID, sub.ID); err != nil {
+			return "", nil, classed(notifyoutbox.ErrorClassDBWrite, fmt.Errorf("attribute billing event: %w", err))
 		}
 	}
 
 	if user.StripeCustomerID == "" && sub.CustomerID != "" {
-		if _, err := p.Store.SetStripeCustomer(ctx, user.ID, sub.CustomerID); err != nil {
-			return "", fmt.Errorf("link customer: %w", err)
+		if _, err := tx.SetStripeCustomer(ctx, user.ID, sub.CustomerID); err != nil {
+			return "", nil, classed(notifyoutbox.ErrorClassDBWrite, fmt.Errorf("link customer: %w", err))
 		}
 		user.StripeCustomerID = sub.CustomerID
 	}
@@ -295,21 +425,23 @@ func (p *Processor) apply(ctx context.Context, ev Event) (note string, err error
 	// one must not downgrade or overwrite the new one.
 	if user.StripeSubscriptionID != "" && user.StripeSubscriptionID != sub.ID &&
 		!IsTerminalStatus(user.SubscriptionStatus) && sub.IsTerminal() {
-		return NoteSuperseded, nil
+		return NoteSuperseded, nil, nil
 	}
 
 	adopted := user.StripeSubscriptionID != sub.ID
 	wasTerminal := IsTerminalStatus(user.SubscriptionStatus)
 	prevStatus := user.SubscriptionStatus
+	wasCancelling := user.CancelAtPeriodEnd
+	cancelling := sub.IsCancelling(p.now())
 
-	if err := p.Store.UpdateSubscriptionState(ctx, user.ID, sub.ID, sub.Status, sub.Interval, sub.IsCancelling(p.now())); err != nil {
-		return "", fmt.Errorf("update subscription state: %w", err)
+	if err := tx.UpdateSubscriptionState(ctx, user.ID, sub.ID, sub.Status, sub.Interval, cancelling); err != nil {
+		return "", nil, classed(notifyoutbox.ErrorClassDBWrite, fmt.Errorf("update subscription state: %w", err))
 	}
 	// MM69: mirror the currency Stripe bills this subscription in. It is the
 	// Customer's locked currency from now on (checkout refuses the other one).
 	if cur, ok := NormalizeCurrency(sub.Currency); ok && cur != user.BillingCurrency {
-		if err := p.Store.SetBillingCurrency(ctx, user.ID, cur); err != nil {
-			return "", fmt.Errorf("set billing currency: %w", err)
+		if err := tx.SetBillingCurrency(ctx, user.ID, cur); err != nil {
+			return "", nil, classed(notifyoutbox.ErrorClassDBWrite, fmt.Errorf("set billing currency: %w", err))
 		}
 		user.BillingCurrency = cur
 	}
@@ -325,8 +457,10 @@ func (p *Processor) apply(ctx context.Context, ev Event) (note string, err error
 			p.Metrics.BillingUnknownPrice()
 		}
 	}
+	graceFloor := now.Add(p.Grace)
 	if ev.Type == EventInvoicePaymentFailed && d.Change && tiers.Paid(tiers.Tier(d.Tier)) {
-		if floor := now.Add(p.Grace); d.ExpiresAt == nil || d.ExpiresAt.Before(floor) {
+		if d.ExpiresAt == nil || d.ExpiresAt.Before(graceFloor) {
+			floor := graceFloor
 			d.ExpiresAt = &floor
 		}
 	}
@@ -342,41 +476,147 @@ func (p *Processor) apply(ctx context.Context, ev Event) (note string, err error
 	case sameTierState(user, d):
 		note = NoteTierUnchanged
 	default:
-		updated, err := p.Store.SetUserTier(ctx, user.FirebaseUID, d.Tier, d.Source, GrantedByStripe, ev.Type, d.ExpiresAt)
+		updated, err := tx.SetUserTier(ctx, user.FirebaseUID, d.Tier, d.Source, GrantedByStripe, ev.Type, d.ExpiresAt)
 		if err != nil {
-			return "", fmt.Errorf("set user tier: %w", err)
+			return "", nil, classed(notifyoutbox.ErrorClassTierWrite, fmt.Errorf("set user tier: %w", err))
 		}
 		if toTier := string(tiers.Resolve(true, updated)); toTier != fromTier {
-			p.emit(ev, sub, user, analyticsemit.ServerTierChanged, map[string]any{"from": fromTier, "to": toTier, "source": "subscription"}, toTier)
+			emit(analyticsemit.ServerTierChanged, map[string]any{"from": fromTier, "to": toTier, "source": "subscription"}, toTier)
 		}
 		// MM39: a subscription moving between paid plans (premium <-> pro).
 		if storedSource == "subscription" && tiers.Paid(tiers.Tier(storedTier)) &&
 			tiers.Paid(tiers.Tier(d.Tier)) && storedTier != d.Tier {
-			p.emit(ev, sub, user, analyticsemit.ServerPlanChanged, planChangedProps(sub, ev, storedTier, d.Tier), d.Tier)
+			emit(analyticsemit.ServerPlanChanged, planChangedProps(sub, ev, storedTier, d.Tier), d.Tier)
+			addRow(notifyoutbox.TypePlanChanged, notifyoutbox.PlanChangedPayload{
+				FromPlan: storedTier, ToPlan: d.Tier, Interval: sub.Interval,
+				Direction: planDirection(storedTier, d.Tier), Effective: notifyoutbox.EffectiveNow,
+			})
 		}
 	}
 
 	// Subscription lifecycle events. Each is derived from a state TRANSITION in
 	// the stored mirror, so redeliveries and the several events Stripe sends per
 	// change cannot double count.
+	var totalsRows []int // indexes of rows whose payload needs the totals
 	switch {
 	case adopted && !sub.IsTerminal() && sub.Status != StatusIncomplete:
-		p.emit(ev, sub, user, analyticsemit.ServerSubscriptionCreated, p.subProps(sub, ev, ""), "")
+		emit(analyticsemit.ServerSubscriptionCreated, p.subProps(sub, ev, ""), "")
+		amount, currency := int64(0), ""
+		if sub.UnitAmountCents != nil && sub.Currency != "" {
+			amount, currency = *sub.UnitAmountCents, sub.Currency
+		}
+		addRow(notifyoutbox.TypeSubscriptionCreated, notifyoutbox.SubscriptionCreatedPayload{
+			Plan: p.PlanFor(sub), Interval: sub.Interval, AmountCents: amount, Currency: currency,
+			Country: sub.CustomerCountry,
+		})
+		totalsRows = append(totalsRows, len(rows)-1)
 	case ev.Type == EventInvoicePaid && ev.BillingReason == "subscription_cycle":
-		p.emit(ev, sub, user, analyticsemit.ServerSubscriptionRenewed, p.subProps(sub, ev, "paid"), "")
+		emit(analyticsemit.ServerSubscriptionRenewed, p.subProps(sub, ev, "paid"), "")
 	}
 	if sub.IsTerminal() && !wasTerminal && prevStatus != "" && !adopted {
-		p.emit(ev, sub, user, analyticsemit.ServerSubscriptionCancelled, p.subProps(sub, ev, ""), "")
+		emit(analyticsemit.ServerSubscriptionCancelled, p.subProps(sub, ev, ""), "")
+		addRow(notifyoutbox.TypeSubscriptionCancelled, notifyoutbox.SubscriptionCancelledPayload{
+			Plan: p.PlanFor(sub), Interval: sub.Interval, AtPeriodEnd: false,
+		})
+		totalsRows = append(totalsRows, len(rows)-1)
+	} else if cancelling && !wasCancelling && !adopted && !sub.IsTerminal() {
+		// AA16: a cancellation was scheduled (portal cancel, cancel_at). The
+		// analytics feed has no event for this; the outbox does.
+		addRow(notifyoutbox.TypeSubscriptionCancelled, notifyoutbox.SubscriptionCancelledPayload{
+			Plan: p.PlanFor(sub), Interval: sub.Interval, AtPeriodEnd: true,
+		})
+		totalsRows = append(totalsRows, len(rows)-1)
 	}
 	if ev.Type == EventInvoicePaymentFailed {
-		p.emit(ev, sub, user, analyticsemit.ServerSubscriptionPaymentFailed, p.subProps(sub, ev, "due"), "")
+		emit(analyticsemit.ServerSubscriptionPaymentFailed, p.subProps(sub, ev, "due"), "")
+		attempt := ev.AttemptCount
+		if attempt < 1 {
+			attempt = 1
+		}
+		addRow(notifyoutbox.TypePaymentFailed, notifyoutbox.PaymentFailedPayload{
+			Plan: p.PlanFor(sub), Interval: sub.Interval, Attempt: attempt,
+			GraceEndsAt: graceFloor.UTC().Format(time.RFC3339),
+		})
 		// MM31: best-effort, deduped per user per 3-day window (Stripe retries the
 		// invoice several times, each with its own event id).
 		if p.Mailer != nil {
-			p.Mailer.PaymentFailed(user)
+			u := user
+			effects = append(effects, func() { p.Mailer.PaymentFailed(u) })
 		}
 	}
-	return note, nil
+	if row, ok := p.scheduledPlanChange(sub, now, ev); ok {
+		rows = append(rows, row)
+	}
+
+	// AA16: totals as this transaction sees them (after the writes above), then
+	// the rows; all commit or roll back with the event.
+	if len(totalsRows) > 0 {
+		t, err := tx.BillingTotals(ctx)
+		if err != nil {
+			return "", nil, classed(notifyoutbox.ErrorClassDBWrite, fmt.Errorf("billing totals: %w", err))
+		}
+		active := t.ActiveSubscribers()
+		usd, eur := t.MRR(p.Display)
+		for _, i := range totalsRows {
+			switch pl := rows[i].Payload.(type) {
+			case notifyoutbox.SubscriptionCreatedPayload:
+				pl.ActiveSubscribers, pl.MRRCentsUSD, pl.MRRCentsEUR = active, usd, eur
+				rows[i].Payload = pl
+			case notifyoutbox.SubscriptionCancelledPayload:
+				pl.ActiveSubscribers = active
+				rows[i].Payload = pl
+			}
+		}
+	}
+	for _, row := range rows {
+		if err := tx.InsertOutbox(ctx, row); err != nil {
+			return "", nil, classed(notifyoutbox.ErrorClassDBWrite, fmt.Errorf("notify outbox: %w", err))
+		}
+	}
+	return note, effects, nil
+}
+
+// planDirection is up when the new plan ranks higher (premium -> pro).
+func planDirection(from, to string) string {
+	if tiers.Rank(tiers.Tier(to)) > tiers.Rank(tiers.Tier(from)) {
+		return notifyoutbox.DirectionUp
+	}
+	return notifyoutbox.DirectionDown
+}
+
+// outboxIDSpace namespaces the name-based outbox ids (uuid v5). A name-based
+// id makes a fact that has no stored transition idempotent: the insert is ON
+// CONFLICT (id) DO NOTHING and the receiver dedupes on id too.
+var outboxIDSpace = uuid.MustParse("6f1c1f9e-5a8e-4b8e-9d0e-aa16a0000001")
+
+// scheduledPlanChange is the plan_changed row for a live schedule that will
+// switch the plan at a future phase (the MM39 Pro -> Premium downgrade):
+// effective period_end. The mirror stores nothing about schedules, so the
+// row id is derived from the schedule and its pending price: every event
+// that sees the same pending switch maps to the same row.
+func (p *Processor) scheduledPlanChange(sub *Subscription, now time.Time, ev Event) (notifyoutbox.Event, bool) {
+	if sub == nil || sub.Schedule == nil || sub.IsTerminal() {
+		return notifyoutbox.Event{}, false
+	}
+	price, _, ok := sub.Schedule.Pending(now)
+	if !ok {
+		return notifyoutbox.Event{}, false
+	}
+	from := p.PlanFor(sub)
+	to, _ := p.Prices.TierFor(price)
+	if from == to || !tiers.Paid(tiers.Tier(from)) || !tiers.Paid(tiers.Tier(to)) {
+		return notifyoutbox.Event{}, false
+	}
+	return notifyoutbox.Event{
+		ID:         uuid.NewSHA1(outboxIDSpace, []byte("plan_changed:period_end:"+sub.Schedule.ID+":"+price)).String(),
+		Type:       notifyoutbox.TypePlanChanged,
+		OccurredAt: now,
+		TestMode:   !ev.Livemode,
+		Payload: notifyoutbox.PlanChangedPayload{
+			FromPlan: from, ToPlan: to, Interval: sub.Interval,
+			Direction: planDirection(from, to), Effective: notifyoutbox.EffectivePeriodEnd,
+		},
+	}, true
 }
 
 // resolveUser: Stripe Customer id first, then the user id carried by the event
