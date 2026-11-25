@@ -327,7 +327,7 @@ func TestProvisionReportsAScriptErrorAsFailed(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
 	}
-	steps := `step_base_packages() { :; }; step_ffmpeg() { :; }; step_tailscale() { :; }; step_unpack() { :; }; step_vulkan_driver_bits() { :; }
+	steps := `step_base_packages() { :; }; step_preflight() { :; }; step_ffmpeg() { :; }; step_tailscale() { :; }; step_unpack() { :; }; step_vulkan_driver_bits() { :; }
 step_dirs_and_unit() { :; }; step_image_json() { :; }; step_smoke() { :; }; step_cleanup() { :; }; step_ready_and_wait() { echo REACHED-READY; }
 `
 	for _, c := range []struct {

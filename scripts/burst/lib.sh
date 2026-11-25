@@ -9,6 +9,14 @@ MM_BUCKET="${MM_BUCKET:-media-manipulator}"
 MM_SUBNETS="${MM_SUBNETS:-subnet-09c4144b464a3413e,subnet-0a5cdaee4febb78d9,subnet-0ffa06d407397f990,subnet-0d76e4ea060032607}"
 MM_SG="${MM_SG:-sg-005b8dbe0db36040e}"
 MM_PROFILE="${MM_PROFILE:-mm-burst-worker}"
+# The base image every build starts from, PINNED. Until 2026-11-24 builds took
+# whatever AWS's SSM parameter called "latest". On 2026-11-20 AWS published a new
+# Deep Learning Base image (driver 620) without /usr/local/cuda-12.8/bin/nvcc,
+# and the restore build died compiling RVRT's CUDA extension. ami-0e5b7b1a57b07ca51
+# (20261106, driver 595, CUDA 12.8 toolkit, deprecated by AWS on 2028-11-06) is
+# the base of the image, audio and video AMIs and of every build that passed.
+# Moving to a newer base is a deliberate step: build-image.sh --base-ami latest.
+MM_BASE_AMI="${MM_BASE_AMI:-ami-0e5b7b1a57b07ca51}"
 MM_SSM_PARAM="${MM_SSM_PARAM:-/aws/service/deeplearning/ami/x86_64/base-oss-nvidia-driver-gpu-ubuntu-24.04/latest/ami-id}"
 MM_FAMILIES="image audio video restore"
 # MM139: families that are installed FRESH on the builder (not copied from the
