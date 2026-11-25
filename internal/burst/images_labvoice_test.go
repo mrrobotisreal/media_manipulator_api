@@ -36,7 +36,10 @@ func TestLabVoiceInstallSequenceRunsEndToEndAgainstStandIns(t *testing.T) {
 	// The python inside a model venv: answers the torch version, runs anything else as a no-op.
 	write(fakes, "venvpython", `#!/bin/bash
 echo "venvpython $*" >> "$MM_REC/venvpython.log"
-case "$*" in *"import torch"*) echo "2.8.0+cu128" ;; esac
+case "$*" in
+  *"import torch, torchaudio"*) echo "${MM_FAKE_TORCH_LINE:-2.8.0+cu128 2.8.0+cu128 12.8}" ;;
+  *"import torch"*) echo "2.8.0+cu128" ;;
+esac
 exit 0
 `)
 	write(fakes, "pip", "#!/bin/bash\necho \"pip $*\" >> \"$MM_REC/pip.log\"\n")
@@ -218,6 +221,18 @@ esac
 	if n := strings.Count(uvLog, " setuptools<81 "); n != 2 {
 		t.Errorf("setuptools<81 is in %d dependency installs, want 2 (seedvc, cosyvoice3)", n)
 	}
+	// Both dependency installs run with torch locked, and the lock holds the cu128 2.8.0 set.
+	for _, line := range strings.Split(strings.TrimSpace(uvLog), "\n") {
+		if strings.Contains(line, " setuptools<81 ") && !strings.Contains(line, "torch-lock.txt") {
+			t.Errorf("a dependency install ran without the torch lock: %s", line)
+		}
+	}
+	if strings.Contains(uvLog, "openai-whisper==20231117") {
+		t.Error("openai-whisper 20231117 forces triton<3, so a torch older than 2.4: it must not be installed")
+	}
+	if !strings.Contains(got, "seedvc: torch 2.8.0+cu128 2.8.0+cu128 12.8 intact") || !strings.Contains(got, "cosyvoice3: torch 2.8.0+cu128 2.8.0+cu128 12.8 intact") {
+		t.Errorf("the torch check did not run for both hand-built venvs:\n%s", got)
+	}
 	// Both Seed-VC warm-up conversions ran through the installed wrapper.
 	if n := strings.Count(recorded(rec, "venvpython.log"), "voice_seedvc.py"); n != 2 {
 		t.Errorf("seed-vc warm-up runs = %d, want 2", n)
@@ -358,5 +373,46 @@ sleep 1; rm -f "$MM_T/running"
 		if !strings.Contains(string(calls), w) {
 			t.Errorf("no call with %q:\n%s", w, calls)
 		}
+	}
+}
+
+// When a dependency install replaces torch anyway, the build stops right after
+// the installs with the versions it found, before the slow weight downloads.
+// (2026-11-24: torch 2.3.1 replaced 2.8.0+cu128, torchaudio stopped loading, and
+// only the CosyVoice smoke case at the end of the build noticed.)
+func TestLabVoiceStopsWhenAnInstallReplacesTorch(t *testing.T) {
+	for _, tool := range []string{"bash", "jq"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip("no " + tool)
+		}
+	}
+	for _, c := range []struct{ name, line, want string }{
+		{"torch swapped for another version", "2.3.1+cu121 2.8.0+cu128 12.1", "the installs changed torch (want 2.8.0+cu128 for torch and torchaudio on CUDA 12.8, got: 2.3.1+cu121 2.8.0+cu128 12.1)"},
+		{"torchaudio no longer loads", "OSError: libtorchaudio.so: undefined symbol: _ZNK5torch8autograd4Node4nameB5cxx11Ev", "the installs changed torch"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bin, rec := fakeBin(t, map[string]string{"aws": fakeAWS})
+			work := t.TempDir()
+			venv := filepath.Join(work, "venv")
+			if err := os.MkdirAll(filepath.Join(venv, "bin"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			py := "#!/bin/bash\necho \"$MM_FAKE_TORCH_LINE\"\n"
+			if err := os.WriteFile(filepath.Join(venv, "bin", "python"), []byte(py), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			script := filepath.Join(scriptsDir(t), "provision-lab-voice.sh")
+			cmd := exec.Command("bash", "-c", `. "`+script+`"; assert_torch_intact cosyvoice3 "`+venv+`"; echo CHECK-PASSED`)
+			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "MM_REC="+rec, "MM_PROVISION_LIB_ONLY=1",
+				"MM_ALLOW_NONROOT=1", "LAB_BUILD_DIR="+filepath.Join(work, "build"), "MM_PROVISION_LOG="+filepath.Join(rec, "provision.log"),
+				"MM_FAKE_TORCH_LINE="+c.line)
+			out, err := cmd.CombinedOutput()
+			if err == nil || strings.Contains(string(out), "CHECK-PASSED") {
+				t.Fatalf("must stop:\n%s", out)
+			}
+			if f := recorded(rec, "s3/lab-voice.failed"); !strings.Contains(f, c.want) {
+				t.Errorf("failure = %q, want it to contain %q", f, c.want)
+			}
+		})
 	}
 }
