@@ -5,6 +5,8 @@
 #        [--instance-type g6.xlarge|g7.2xlarge] [--yes] [--dry-run]
 #        [--smoke-ami ami-... ]     test an ALREADY BUILT AMI (e.g. on g7.2xlarge); no image is created
 #        [--result ami-... ]        print the BUILD RESULT box for an image that finished after the script stopped
+#        [--base-ami ami-...|latest] start from another base image (default: the pinned MM_BASE_AMI in lib.sh;
+#                                    "latest" = AWS's newest Deep Learning Base image, untested by us)
 #
 # Runs ON THE SERVER (or anywhere with Go, AWS CLI v2 and the profile below).
 # Needs the AWS profile `mm-burst-builder` (policy scripts/burst/iam/mm-burst-builder-policy.json),
@@ -43,6 +45,7 @@ while [ $# -gt 0 ]; do
     --instance-type) ITYPE="$2"; shift ;;
     --smoke-ami) SMOKE_AMI="$2"; shift ;;
     --result) RESULT_AMI="$2"; shift ;;
+    --base-ami) MM_BASE_AMI="$2"; shift ;;
     --yes) ASSUME_YES=1 ;;
     --dry-run) DRY=1 ;;
     *) die "unknown flag $1" ;;
@@ -142,11 +145,24 @@ fi
 # 2. Base image.
 if [ -n "$SMOKE_AMI" ]; then
   BASE_AMI="$SMOKE_AMI"
-elif [ "$DRY" = 1 ]; then
-  BASE_AMI="<ami-id from $MM_SSM_PARAM>"
-  echo "AWS   aws ssm get-parameter --name $MM_SSM_PARAM"
+elif [ "$MM_BASE_AMI" = latest ]; then
+  if [ "$DRY" = 1 ]; then
+    BASE_AMI="<ami-id from $MM_SSM_PARAM>"
+    echo "AWS   aws ssm get-parameter --name $MM_SSM_PARAM"
+  else
+    BASE_AMI="$(aws ssm get-parameter --name "$MM_SSM_PARAM" --query Parameter.Value --output text)"
+  fi
+  echo "Base image:    AWS's newest ($BASE_AMI): NOT the pinned base; builds on it are untested"
 else
-  BASE_AMI="$(aws ssm get-parameter --name "$MM_SSM_PARAM" --query Parameter.Value --output text)"
+  case "$MM_BASE_AMI" in ami-[0-9a-f]*) ;; *) die "--base-ami must be an ami-... id or 'latest'" ;; esac
+  BASE_AMI="$MM_BASE_AMI"
+  if [ "$DRY" != 1 ]; then
+    # Information only: say when AWS has a newer base, never use it silently.
+    NEWEST="$(aws ssm get-parameter --name "$MM_SSM_PARAM" --query Parameter.Value --output text 2>/dev/null || true)"
+    if [ -n "$NEWEST" ] && [ "$NEWEST" != "$BASE_AMI" ]; then
+      echo "Note:          AWS has a newer base image ($NEWEST). Not used: this build stays on the pinned, tested base."
+    fi
+  fi
 fi
 ROOT_DEV="/dev/sda1"
 if [ "$DRY" != 1 ]; then

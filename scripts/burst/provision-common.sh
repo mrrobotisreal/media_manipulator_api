@@ -223,6 +223,24 @@ ffmpeg_source_mirror() {
   ffmpeg_candidate_ok
 }
 
+# step_preflight: what this base image carries, before anything slow. A family
+# that compiles CUDA code (restore: RVRT's extension) sets MM_NEEDS_NVCC=1 and
+# stops here, in the first minutes, when the toolkit it builds against is
+# missing. (2026-11-24: a newer AWS base had no CUDA 12.8 nvcc and the build only
+# found out after downloading and unpacking 34 GB.)
+step_preflight() {
+  status "preflight: GPU driver and CUDA toolkit on this base image"
+  plan "record the driver and the /usr/local/cuda-* toolkits; when MM_NEEDS_NVCC=1 (restore), stop unless $CUDA_HOME_DIR/bin/nvcc exists" && return 0
+  local drv toolkits
+  # Information only: neither line may stop the build (set -e, pipefail).
+  drv="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | sed -n '1p' | tr -d ' ' || true)"
+  toolkits="$(find /usr/local -maxdepth 1 -name 'cuda-*' 2>/dev/null | sort | tr '\n' ' ' || true)"
+  status "preflight: driver ${drv:-unknown}; CUDA toolkits: ${toolkits:-none}"
+  if [ "${MM_NEEDS_NVCC:-0}" = 1 ] && [ ! -x "$CUDA_HOME_DIR/bin/nvcc" ]; then
+    fail_build "this base image has no nvcc at $CUDA_HOME_DIR/bin (toolkits here: ${toolkits:-none}). The $MM_FAMILY image compiles a CUDA extension against the venvs' torch cu128 and needs the CUDA 12.8 toolkit. Build on the pinned base (the default, MM_BASE_AMI in scripts/burst/lib.sh), not --base-ami latest."
+  fi
+}
+
 step_ffmpeg() {
   # Host: 10:8.1.1-0build1~ubuntu24.04. The PPA keeps only its newest build
   # (8.1.2 since 2026-06-20), so a newer 8.1.x patch release is accepted; any
@@ -449,6 +467,7 @@ provision_main() {
     return 0
   fi
   step_base_packages
+  step_preflight
   step_ffmpeg
   step_tailscale
   if is_fresh_family "$MM_FAMILY"; then
