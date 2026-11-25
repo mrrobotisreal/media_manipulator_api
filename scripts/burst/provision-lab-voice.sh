@@ -113,6 +113,36 @@ git_pin() {
   fi
 }
 
+# The torch build every hand-built venv runs on. A dependency install may NEVER
+# change it: on 2026-11-24 CosyVoice's openai-whisper 20231117 (setup.py adds
+# triton<3 on linux x86_64) made uv quietly replace torch 2.8.0+cu128 with
+# torch 2.3.1, the torchaudio 2.8.0 left behind could not load
+# (undefined symbol _ZNK5torch8autograd4Node4nameB5cxx11Ev), and only the
+# smoke test at the end of a 25-minute build noticed. With the lock file uv
+# stops at once and names the package that wants another torch.
+TORCH_LOCK_VERSION=2.8.0
+TORCH_LOCK_TRITON=3.4.0
+
+# torch_lock_file: write the lock (a uv constraints file) and print its path.
+torch_lock_file() {
+  local f="$LAB_BUILD_DIR/torch-lock.txt"
+  mkdir -p "$LAB_BUILD_DIR"
+  printf 'torch==%s\ntorchaudio==%s\ntriton==%s\n' "$TORCH_LOCK_VERSION" "$TORCH_LOCK_VERSION" "$TORCH_LOCK_TRITON" > "$f"
+  printf '%s\n' "$f"
+}
+
+# assert_torch_intact MODEL VENV: torch is still the cu128 2.8.0 build and torchaudio loads
+# against it. Runs right after the installs, minutes before the slow weight downloads.
+assert_torch_intact() {
+  local model="$1" venv="$2" got
+  got="$("$venv/bin/python" -c 'import torch, torchaudio; print(torch.__version__, torchaudio.__version__, torch.version.cuda)' 2>&1 | tail -n 1)" \
+    || fail_build "$model: torch/torchaudio do not import after the installs: $got"
+  case "$got" in
+    "$TORCH_LOCK_VERSION+cu128 $TORCH_LOCK_VERSION+cu128 12.8") status "$model: torch $got intact" ;;
+    *) fail_build "$model: the installs changed torch (want $TORCH_LOCK_VERSION+cu128 for torch and torchaudio on CUDA 12.8, got: $got)" ;;
+  esac
+}
+
 record_versions() {
   # record_versions MODEL REPO_URL COMMIT VENV PYTHON_VERSION "repo@rev ..." : versions.json for one model.
   local model="$1" url="$2" commit="$3" venv="$4" pyver="$5" weights="$6"
@@ -187,7 +217,7 @@ step_install_indextts2() {
 
 step_install_seedvc() {
   status "seedvc: venv (python 3.10, torch 2.8.0 cu128; the repo's requirements.txt pins torch 2.4 which has no sm_120) + weights"
-  plan "git clone $SEEDVC_REPO @ $SEEDVC_COMMIT -> $LAB_REPOS_DIR/seedvc; uv venv --python 3.10; uv pip install torch==2.8.0 torchaudio==2.8.0 (cu128 index) then the packages inference.py imports (numpy 1.26.4, scipy 1.13.1, librosa 0.10.2, transformers 4.46.3, descript-audio-codec 1.0.0, munch, einops, matplotlib, pyyaml, soundfile, tqdm, huggingface-hub); weights into the repo's ./checkpoints HF cache layout with refs/main pinned: Plachta/Seed-VC@$REV_SEEDVC (small wavenet 22k + base f0 44k v2 + configs), lj1995/VoiceConversionWebUI@$REV_RMVPE rmvpe.pt, funasr/campplus@$REV_CAMPPLUS, bigvgan 22k@$REV_BIGVGAN22 + 44k@$REV_BIGVGAN44, openai/whisper-small@$REV_WHISPER; one online warm-up conversion fills anything the pins missed" && return 0
+  plan "git clone $SEEDVC_REPO @ $SEEDVC_COMMIT -> $LAB_REPOS_DIR/seedvc; uv venv --python 3.10; uv pip install torch==2.8.0 torchaudio==2.8.0 (cu128 index) then, with torch locked (torch-lock.txt), the packages inference.py imports (numpy 1.26.4, scipy 1.13.1, librosa 0.10.2, transformers 4.46.3, descript-audio-codec 1.0.0, munch, einops, matplotlib, pyyaml, soundfile, tqdm, huggingface-hub); weights into the repo's ./checkpoints HF cache layout with refs/main pinned: Plachta/Seed-VC@$REV_SEEDVC (small wavenet 22k + base f0 44k v2 + configs), lj1995/VoiceConversionWebUI@$REV_RMVPE rmvpe.pt, funasr/campplus@$REV_CAMPPLUS, bigvgan 22k@$REV_BIGVGAN22 + 44k@$REV_BIGVGAN44, openai/whisper-small@$REV_WHISPER; one online warm-up conversion fills anything the pins missed" && return 0
   local repo="$LAB_REPOS_DIR/seedvc" venv="$LAB_VENVS_DIR/lab-voice-seedvc" ck cc
   git_pin "$SEEDVC_REPO" "$SEEDVC_COMMIT" "$repo"
   net 900 "$LAB_TOOLS/bin/uv" venv --python 3.10 "$venv" -q || fail_build "uv could not create the python 3.10 venv (download failed or timed out)"
@@ -195,7 +225,9 @@ step_install_seedvc() {
     || fail_build "seedvc: torch cu128 install failed"
   net 2400 "$LAB_TOOLS/bin/uv" pip install --python "$venv/bin/python" -q "numpy==1.26.4" "scipy==1.13.1" "librosa==0.10.2" "transformers==4.46.3" \
     "descript-audio-codec==1.0.0" "munch==4.0.0" "einops==0.8.0" matplotlib pyyaml "soundfile==0.12.1" tqdm "huggingface-hub==$HUB_VERSION" "setuptools<81" \
-    || fail_build "seedvc: dependency install failed (see $LOGFILE)"
+    -c "$(torch_lock_file)" \
+    || fail_build "seedvc: dependency install failed (see $LOGFILE). If uv says the requirements are unsatisfiable, a package wants another torch than $TORCH_LOCK_VERSION: pin a version of it that accepts torch $TORCH_LOCK_VERSION"
+  assert_torch_intact seedvc "$venv"
   ck="$repo/checkpoints"
   cc="$ck/hf_cache"
   mkdir -p "$ck" "$cc"
@@ -220,7 +252,7 @@ step_install_seedvc() {
 
 step_install_cosyvoice3() {
   status "cosyvoice3: venv (python 3.10, torch 2.8.0 cu128; the repo pins torch 2.3.1 cu121, no sm_120) + weights"
-  plan "git clone $COSY_REPO @ $COSY_COMMIT (+ the Matcha-TTS submodule) -> $LAB_REPOS_DIR/cosyvoice3; uv venv --python 3.10; torch 2.8.0 cu128, then the packages cosyvoice/ and Matcha-TTS import (onnxruntime-gpu 1.22.0, conformer, diffusers, hyperpyyaml, inflect, librosa, lightning, modelscope, openai-whisper, transformers 4.51.3, wetext, x-transformers, ...); hf download FunAudioLLM/Fun-CosyVoice3-0.5B-2512@$REV_COSY without the TensorRT/batch onnx extras -> $LAB_ROOT_DIR/cosyvoice3/Fun-CosyVoice3-0.5B" && return 0
+  plan "git clone $COSY_REPO @ $COSY_COMMIT (+ the Matcha-TTS submodule) -> $LAB_REPOS_DIR/cosyvoice3; uv venv --python 3.10; torch 2.8.0 cu128, then, with torch locked (torch-lock.txt), the packages cosyvoice/ and Matcha-TTS import (onnxruntime-gpu 1.22.0, conformer, diffusers, hyperpyyaml, inflect, librosa, lightning, modelscope, openai-whisper 20250625 (20231117 forces triton<3, so torch<2.4), transformers 4.51.3, wetext, x-transformers, ...); hf download FunAudioLLM/Fun-CosyVoice3-0.5B-2512@$REV_COSY without the TensorRT/batch onnx extras -> $LAB_ROOT_DIR/cosyvoice3/Fun-CosyVoice3-0.5B" && return 0
   local repo="$LAB_REPOS_DIR/cosyvoice3" venv="$LAB_VENVS_DIR/lab-voice-cosyvoice3"
   git_pin "$COSY_REPO" "$COSY_COMMIT" "$repo"
   net 900 "$LAB_TOOLS/bin/uv" venv --python 3.10 "$venv" -q || fail_build "uv could not create the python 3.10 venv (download failed or timed out)"
@@ -228,8 +260,10 @@ step_install_cosyvoice3() {
     || fail_build "cosyvoice3: torch cu128 install failed"
   net 2400 "$LAB_TOOLS/bin/uv" pip install --python "$venv/bin/python" -q "numpy==1.26.4" "scipy==1.13.1" "librosa==0.10.2" "transformers==4.51.3" \
     "onnxruntime-gpu==1.22.0" "conformer==0.3.2" "diffusers==0.29.0" "HyperPyYAML==1.2.3" "inflect==7.3.1" "lightning==2.2.4" "modelscope==1.20.0" \
-    "omegaconf==2.3.0" "hydra-core==1.3.2" rich "openai-whisper==20231117" "huggingface-hub==$HUB_VERSION" "x-transformers==2.11.24" "wetext==0.0.4" einops regex "soundfile==0.12.1" tqdm pyyaml "protobuf==4.25" "setuptools<81" \
-    || fail_build "cosyvoice3: dependency install failed (see $LOGFILE)"
+    "omegaconf==2.3.0" "hydra-core==1.3.2" rich "openai-whisper==20250625" "huggingface-hub==$HUB_VERSION" "x-transformers==2.11.24" "wetext==0.0.4" einops regex "soundfile==0.12.1" tqdm pyyaml "protobuf==4.25" "setuptools<81" \
+    -c "$(torch_lock_file)" \
+    || fail_build "cosyvoice3: dependency install failed (see $LOGFILE). If uv says the requirements are unsatisfiable, a package wants another torch than $TORCH_LOCK_VERSION: pin a version of it that accepts torch $TORCH_LOCK_VERSION"
+  assert_torch_intact cosyvoice3 "$venv"
   hf_get FunAudioLLM/Fun-CosyVoice3-0.5B-2512 "$REV_COSY" "$LAB_ROOT_DIR/cosyvoice3/Fun-CosyVoice3-0.5B" \
     "cosyvoice3.yaml" "config.json" "llm.pt" "flow.pt" "hift.pt" "campplus.onnx" "speech_tokenizer_v3.onnx" "CosyVoice-BlankEN/*"
   [ -f "$LAB_ROOT_DIR/cosyvoice3/Fun-CosyVoice3-0.5B/llm.pt" ] || fail_build "cosyvoice3: llm.pt missing after the download"
