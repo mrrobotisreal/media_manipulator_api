@@ -252,8 +252,20 @@ step_install_seedvc() {
 
 step_install_cosyvoice3() {
   status "cosyvoice3: venv (python 3.10, torch 2.8.0 cu128; the repo pins torch 2.3.1 cu121, no sm_120) + weights"
-  plan "git clone $COSY_REPO @ $COSY_COMMIT (+ the Matcha-TTS submodule) -> $LAB_REPOS_DIR/cosyvoice3; uv venv --python 3.10; torch 2.8.0 cu128, then, with torch locked (torch-lock.txt), the packages cosyvoice/ and Matcha-TTS import (onnxruntime-gpu 1.22.0, conformer, diffusers, hyperpyyaml, inflect, librosa, lightning, modelscope, openai-whisper 20250625 (20231117 forces triton<3, so torch<2.4), transformers 4.51.3, wetext, x-transformers, ...); hf download FunAudioLLM/Fun-CosyVoice3-0.5B-2512@$REV_COSY without the TensorRT/batch onnx extras -> $LAB_ROOT_DIR/cosyvoice3/Fun-CosyVoice3-0.5B" && return 0
+  plan "git clone $COSY_REPO @ $COSY_COMMIT (+ the Matcha-TTS submodule) -> $LAB_REPOS_DIR/cosyvoice3; uv venv --python 3.10; torch 2.8.0 cu128, then, with torch locked (torch-lock.txt), the packages cosyvoice/ and Matcha-TTS import (onnxruntime-gpu 1.22.0, conformer, diffusers, hyperpyyaml, inflect, librosa, lightning, modelscope, openai-whisper 20250625 (20231117 forces triton<3, so torch<2.4), transformers 4.51.3, wetext, x-transformers, gdown, wget, matplotlib, pyarrow, pyworld ...); hf download FunAudioLLM/Fun-CosyVoice3-0.5B-2512@$REV_COSY without the TensorRT/batch onnx extras -> $LAB_ROOT_DIR/cosyvoice3/Fun-CosyVoice3-0.5B" && return 0
   local repo="$LAB_REPOS_DIR/cosyvoice3" venv="$LAB_VENVS_DIR/lab-voice-cosyvoice3"
+  # The package list is every third-party module that loading CosyVoice3 imports,
+  # found by tracing the pinned source (cosyvoice/cli/cosyvoice.py plus every class
+  # cosyvoice3.yaml builds, with the Matcha-TTS submodule) and confirmed by
+  # importing all of it in a CPU copy of this venv (2026-11-25). gdown, wget,
+  # matplotlib, pyarrow and pyworld are imported at module level by Matcha-TTS's
+  # utils and cosyvoice.dataset.processor; until then each missing one cost a
+  # full build. Versions are CosyVoice's own requirements.txt pins. Left out on
+  # purpose: tensorrt, vllm, deepspeed, the web servers (only behind options this
+  # wrapper never sets), and ttsfrd. The text normaliser wetext fetches its rule
+  # files from ModelScope, which now refuses anonymous downloads; CosyVoice
+  # catches that and runs without text normalisation (log: "no frontend is
+  # avaliable"), so numbers and dates are read as written.
   git_pin "$COSY_REPO" "$COSY_COMMIT" "$repo"
   net 900 "$LAB_TOOLS/bin/uv" venv --python 3.10 "$venv" -q || fail_build "uv could not create the python 3.10 venv (download failed or timed out)"
   net 2400 "$LAB_TOOLS/bin/uv" pip install --python "$venv/bin/python" -q --index-url https://download.pytorch.org/whl/cu128 "torch==2.8.0" "torchaudio==2.8.0" \
@@ -261,6 +273,7 @@ step_install_cosyvoice3() {
   net 2400 "$LAB_TOOLS/bin/uv" pip install --python "$venv/bin/python" -q "numpy==1.26.4" "scipy==1.13.1" "librosa==0.10.2" "transformers==4.51.3" \
     "onnxruntime-gpu==1.22.0" "conformer==0.3.2" "diffusers==0.29.0" "HyperPyYAML==1.2.3" "inflect==7.3.1" "lightning==2.2.4" "modelscope==1.20.0" \
     "omegaconf==2.3.0" "hydra-core==1.3.2" rich "openai-whisper==20250625" "huggingface-hub==$HUB_VERSION" "x-transformers==2.11.24" "wetext==0.0.4" einops regex "soundfile==0.12.1" tqdm pyyaml "protobuf==4.25" "setuptools<81" \
+    "gdown==5.1.0" "wget==3.2" "matplotlib==3.7.5" "pyarrow==18.1.0" "pyworld==0.3.4" \
     -c "$(torch_lock_file)" \
     || fail_build "cosyvoice3: dependency install failed (see $LOGFILE). If uv says the requirements are unsatisfiable, a package wants another torch than $TORCH_LOCK_VERSION: pin a version of it that accepts torch $TORCH_LOCK_VERSION"
   assert_torch_intact cosyvoice3 "$venv"

@@ -227,6 +227,21 @@ esac
 			t.Errorf("a dependency install ran without the torch lock: %s", line)
 		}
 	}
+	// Every package loading CosyVoice3 imports at module level (traced from the
+	// pinned source, 2026-11-25); each one missing cost a full paid build.
+	for _, pkg := range []string{"gdown==5.1.0", "wget==3.2", "matplotlib==3.7.5", "pyarrow==18.1.0", "pyworld==0.3.4",
+		"conformer==", "diffusers==", "HyperPyYAML==", "inflect==", "lightning==", "modelscope==", "omegaconf==", "hydra-core==",
+		"openai-whisper==", "x-transformers==", "onnxruntime-gpu==", "transformers==", "librosa==", "scipy=="} {
+		found := false
+		for _, line := range strings.Split(uvLog, "\n") {
+			if strings.Contains(line, "lab-voice-cosyvoice3") && strings.Contains(line, pkg) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("the CosyVoice3 venv does not install %s", pkg)
+		}
+	}
 	if strings.Contains(uvLog, "openai-whisper==20231117") {
 		t.Error("openai-whisper 20231117 forces triton<3, so a torch older than 2.4: it must not be installed")
 	}
