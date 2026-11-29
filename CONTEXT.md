@@ -134,7 +134,7 @@ The closed set a job is grouped by in the monitor metrics: `image`, `video`, `au
 _Avoid_: using the tool as a metric label (cardinality; `mm_tool_usage_total` carries tools), "category".
 
 **Notify outbox** (AA16):
-`mm_notify_outbox`, the durable queue of business facts the admin monitor turns into notifications: `signup`, `subscription_created`, `plan_changed`, `subscription_cancelled`, `payment_failed`, `billing_webhook_failed`, `contact_submitted`. Written in the same transaction as the change (billing; sign-up under a savepoint) or after it (contact), delivered at-least-once by the dispatcher to analytics `POST /v1/monitor/events`, never dropped. Payloads carry no email, name, user id, Stripe id, message body or payment detail. RUNBOOK §4.22.
+`mm_notify_outbox`, the durable queue of business facts the admin monitor turns into notifications: `signup`, `subscription_created`, `plan_changed`, `subscription_cancelled`, `payment_failed`, `billing_webhook_failed`, `contact_submitted`, `review_submitted` (MM149). Written in the same transaction as the change (billing; sign-up under a savepoint) or after it (contact), delivered at-least-once by the dispatcher to analytics `POST /v1/monitor/events`, never dropped. Payloads carry no email, name, user id, Stripe id, message body or payment detail. RUNBOOK §4.22.
 _Avoid_: "event queue", "analytics event" (`internal/analyticsemit` is the separate, lossy chart feed).
 
 **Test mode** (AA16):
@@ -263,3 +263,18 @@ _Avoid_: "Lab tool" (a tool is a product tool).
 **Lab session** (MM138):
 A burst instance kept up after a Lab run, for `LAB_SESSION_IDLE_SECONDS`, so the next run of the same model skips the 6 to 10 minute boot. `burst_runs.session_until` marks it; the reaper treats it as live only until then. The one exception to "terminate when done", for Lab jobs only.
 
+**Review** (MM149, `docs/design/REVIEWS.md`, ADR-0022):
+One account's rating of Media Manipulator: a row of `mm_reviews` (one live row per account, unique on `user_id WHERE deleted_at IS NULL`). `rating` 1-5, optional `body` (server-normalised, 20-500 characters), the `tool` and `job_id` it came from, the author's chosen `display_mode` (`name_initial` "Mitch W." / `first_name` / `anonymous`) with a `display_name` snapshot, an optional `role`, `tier_at_submit`, `consent_public`. `status` is `private` (no consent or no body: private feedback), `pending` (waiting for Mitch), `approved` or `rejected` (with `reject_reason`). Any edit returns it to `pending`/`private` and unfeatures it. `is_staff` (operator or `API_ADMIN_EMAILS` author) is never served publicly. Not ledgered and never swept: kept until the user deletes it or the account; listed in the export as `reviews.json`. Served by `/api/reviews/*` (dark until `REVIEWS_ENABLED`) and moderated through `/api/admin/reviews`.
+_Avoid_: "testimonial", "rating" for the whole row (the rating is one field), "feedback" for a public review (feedback = a `private` review).
+
+**Prompt state** (MM149):
+The per-account review-ask ladder, `mm_review_prompt_state`: `shows` (lifetime count toward the cap of `REVIEW_PROMPT_LIFETIME_MAX`, default 3), `last_shown_at`, `last_action` (`shown`, `not_now`, `never`, `abandoned`, `submitted`), `next_eligible_at`, `opted_out`. Moved only by `POST /api/reviews/prompt-events` and a submit; ignored +14 d, not now +30 d, abandoned +30 d, never or submitted = never again; a `shown` within 12 h is a no-op. Rules live in the pure `internal/reviews` package. Passive surfaces (`account`, `link`) never count.
+_Avoid_: storing any of this in the browser; "dismissal".
+
+**Qualified** (MM149):
+A signed-in user the automatic review ask may reach (`reviews.Decide`, design §3.1): verified email, account ≥ 48 h, ≥ 3 completed jobs on ≥ 2 distinct UTC days (days waived for paid tiers), no failed job in the last 60 min, plus the prompt-state checks (not opted out, no review, under the cap, past `next_eligible_at`). Computed live from one query over `mm_conversion_jobs` by `user_id`; every threshold is a `REVIEW_*` env. `GET /api/reviews/me` returns the decision as `prompt.eligible` + `reason`. The account page and the `?review=1` deep link bypass it but still need ≥ 1 completed job (`403 review_requires_usage`).
+_Avoid_: "eligible" for the job-history part alone (eligible = qualified and not cooling down).
+
+**Featured** (MM149):
+An `approved` review Mitch picked for the marquee (`featured = true`, `featured_rank` lower first). A CHECK forbids featuring anything not approved; leaving `approved` or editing unfeatures it. `GET /api/reviews/featured` returns only approved, featured, non-staff, live reviews (`PublicReview`: no user id, email, job id or tier source), viewer locale first. The UI shows the marquee only at ≥ 8 featured (`REVIEWS_MARQUEE_MIN`).
+_Avoid_: "published" for featured (approved = published; featured = on the marquee).

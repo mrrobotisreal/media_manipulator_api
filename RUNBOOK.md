@@ -1495,6 +1495,7 @@ A durable, low-volume path from this API to the admin monitor (ADR AA-0008, desi
 | `payment_failed` | `plan`, `interval`, `attempt` (invoice `attempt_count`, 1 when absent), `grace_ends_at` (RFC 3339, now + `BILLING_GRACE_DAYS`) | `!livemode` |
 | `billing_webhook_failed` | `stripe_event_type` (a handled type, else `other`), `error_class` (`stripe_fetch\|user_resolve\|db_write\|tier_write\|other`) | `!livemode` |
 | `contact_submitted` | `topic` (`bug\|billing\|privacy\|press\|other`), `reference` (12 characters) | false |
+| `review_submitted` | `rating` (1-5), `has_text`, `consent_public`, `locale`, `tool` (`""` = whole site), `tier` (`free\|premium\|pro`, at submit). Written by `PUT /api/reviews/me` **on create only** (never an edit), in the review's transaction under a savepoint (a failed insert keeps the review). No text, no name, no user or job id. Mirrored by the analytics monitor (MM150). Needs migration `20261129001_add_reviews` (widens the type CHECK). | false |
 
 Synthetic billing events have no Stripe envelope; their `test_mode` comes from the secret key's prefix (`sk_live_`/`rk_live_` = live). **Totals** (`active_subscribers` = `mm_users` with a subscription id and status `active|trialing|past_due`; MRR = each at the configured `BILLING_PRICE_*_USD` numeral for its plan (from `tier`) and interval, yearly / 12, split by `billing_currency`, never summed) are read in the billing transaction after its own writes. They are the API's view and can differ slightly from the analytics billing summary (built from events; retention-offer prices and coupons are not visible here). AA20's milestone rules use these numbers; recaps use the panel's.
 
@@ -1510,6 +1511,35 @@ SELECT type, created_at, attempts, last_error FROM mm_notify_outbox WHERE delive
 
 **Replay.** Rows retry by themselves. To hurry them after fixing the receiver (this changes state; Mitch runs it): `UPDATE mm_notify_outbox SET next_attempt_at = now() WHERE delivered_at IS NULL;`. Re-sending a delivered row is harmless (the receiver dedupes on `id`): `UPDATE mm_notify_outbox SET delivered_at = NULL, next_attempt_at = now() WHERE id = '<uuid>';`.
 
+### 4.23 Reviews and the admin group (MM149)
+
+Reviews (`docs/design/REVIEWS.md`, ADR-0022): one live review per account, approved by hand, plus the server-side ask ladder. Needs migration `20261129001_add_reviews` (tables `mm_reviews`, `mm_review_prompt_state`; outbox type `review_submitted`). **`REVIEWS_ENABLED` stays unset until MM154 (legal copy) ships.** The `/api/admin` group is independent: it mounts whenever `API_ADMIN_EMAILS` is set, so the admin UI (MM152) works while collection is dark. Startup prints `reviews: enabled|disabled` and `api admin: enabled allowlisted_accounts=N|disabled` (a count, never the addresses).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `REVIEWS_ENABLED` | `false` | Mounts `/api/reviews/*`. Off = every review route is the router's 404 and the UI hides every surface. |
+| `API_ADMIN_EMAILS` | empty | CSV of lowercase emails. **Empty = `/api/admin` does not mount.** A caller passes only with a verified Firebase email on the list; everyone else gets the router's own `404 page not found` (the `lab.Gate` posture). A review by a listed email (or an operator) is `is_staff` and never public. |
+| `REVIEW_MIN_ACCOUNT_AGE_HOURS` | `48` | Qualification: account age. `0` turns the rule off. |
+| `REVIEW_MIN_COMPLETED_JOBS` | `3` | Qualification: completed jobs (`mm_conversion_jobs.status='completed'` by `user_id`). |
+| `REVIEW_MIN_DISTINCT_DAYS` | `2` | Qualification: distinct UTC days with a completed job. Waived for premium, pro (and operator). |
+| `REVIEW_FAIL_COOLDOWN_MIN` | `60` | No automatic ask within this many minutes of a failed job (`reason: cooldown`). `0` off. |
+| `REVIEW_PROMPT_LIFETIME_MAX` | `3` | Lifetime cap on automatic asks per account (`reason: capped`). Values below 1 mean 1. |
+| `REVIEWS_MARQUEE_MIN` | `8` | Echoed as `marquee_min` in the admin summary (the UI owns the marquee threshold). |
+| `REVIEWS_ME_PER_USER_PER_HOUR` | `10` | Bucket `reviews_me`: `PUT`/`DELETE /api/reviews/me`, per signed-in user. Operators exempt. |
+| `REVIEWS_PROMPT_EVENTS_PER_USER_PER_HOUR` | `30` | Bucket `reviews_prompt`: `POST /api/reviews/prompt-events`, per user. |
+| `API_ADMIN_PER_USER_PER_HOUR` | `1200` | Bucket `api_admin`: every `/api/admin/*` request (only while the group exists). |
+
+**CORS:** `https://admin.media-manipulator.com` is allowed; the admin UI's dev server (`next dev`, `http://localhost:3000`) was already on the list.
+
+**Ladder** (`mm_review_prompt_state`, `internal/reviews`): ignored `shown` +14 d, `not_now` +30 d, `abandoned` +30 d, `never` = opted out, a submit = never again; a `shown` within 12 h is a no-op (refresh, two tabs). `account` / `link` surfaces never count. Reviews are **not** in `mm_retained_objects`: the sweeper never touches them; account delete removes both tables' rows (`DeleteUserSettingsAndGrants`), the export lists `reviews.json`.
+
+**Inspect (on the server, read-only):**
+
+```sql
+SELECT status, count(*) FROM mm_reviews WHERE deleted_at IS NULL GROUP BY status;
+SELECT count(*) FILTER (WHERE opted_out), sum(shows) FROM mm_review_prompt_state;
+```
+
 ## 5. HTTP API surface
 
 All routes live under `/api/` except `/healthz`.
@@ -1520,6 +1550,14 @@ All routes live under `/api/` except `/healthz`.
 | GET | `/api/health` | Same, namespaced under `/api`. | No |
 | GET | `/api/system/health` | MM34 status-page feed: `{status healthy/degraded/down, service, version, uptimeSeconds, checks{database, redis (omitted if unconfigured), storage: ok/fail}, queue{gpuEnabled, running, waiting}}`. 200 for healthy/degraded, 503 for down (body still valid). down = DB ping fails; degraded = Redis ping or output-dir write fails. 1 s probe timeouts, 5 s cache, no error strings/hosts/paths. Public, never quota-charged. | No |
 | GET | `/api/stats/public` | MM145 public jobs counter (site footer + `/sign-up`): `{"jobsCompleted": <int64>, "asOf": "<RFC3339 UTC>"}`, `Cache-Control: public, max-age=30`. Counts `mm_conversion_jobs WHERE status='completed'` (already includes studio_export, photo_export, voice_tts, captions…; operator rows included) **+** all `vector_exports` (Motion, server-counted, never a job) in one query; `studio_exports` is deliberately not added (its renders are already jobs). 30 s in-process cache, single-flight; on a DB error the last good value is served (its `asOf` stays the time it was read); no value yet or telemetry DB disabled → `503 {"error":"stats_unavailable"}` (`no-store`). Public, never quota-charged, not in a route bucket (GlobalIPRPS applies). No per-tool breakdown. | No |
+| GET | `/api/reviews/me` | MM149 (only when `REVIEWS_ENABLED`). Signed in. `200 {review: Review\|null, prompt: {eligible, reason: ok\|not_qualified\|cooldown\|opted_out\|capped\|has_review\|unverified, next_eligible_at}, qualification: {completed_jobs, distinct_days, account_age_hours}}`, `no-store`. `401 sign_in_required`; `503 reviews_unavailable` without a DB. | No |
+| PUT | `/api/reviews/me` | MM149. Signed in, verified email. Body `{rating 1-5, body? (normalised: trim, whitespace collapsed, HTML/control stripped; 20-500 chars when present), tool?, job_id?, display_mode name_initial\|first_name\|anonymous, role? (≤ 40), consent_public, locale, source result\|studio_export\|photo_export\|vector_export\|account\|link}` → `200 Review`. Create or edit (an edit returns status to pending/private, clears featured, keeps `tier_at_submit`). `status` = `private` without consent or body, else `pending`. Sets prompt `last_action=submitted`; writes outbox `review_submitted` on create only. `403 review_requires_verified_email` / `403 review_requires_usage` (0 completed jobs); `422 invalid_review {field}`. Bucket `reviews_me` (10/h/user). | No |
+| DELETE | `/api/reviews/me` | MM149. Signed in. Soft delete, `204`, idempotent. Bucket `reviews_me`. | No |
+| POST | `/api/reviews/prompt-events` | MM149. Signed in. `{action: shown\|not_now\|never\|abandoned, surface, job_id?}` → `204`; applies the ladder (RUNBOOK §4.23); `shown` within 12 h is ignored. `422 invalid_prompt_event {field}`. Bucket `reviews_prompt` (30/h/user). | No |
+| GET | `/api/reviews/featured` | MM149. Public. `?locale=&limit=` (default 24, max 48) → `{reviews: PublicReview[], total_featured}`; only approved + featured + not staff + live; viewer locale first, then `featured_rank`, then `moderated_at DESC`. `Cache-Control: public, s-maxage=300`. `PublicReview` = `{id, rating, body, locale, tool, display_name, role, tier, created_at}` (no user id, email, job id or tier source). | No |
+| GET | `/api/admin/reviews` | MM149 admin (verified email on `API_ADMIN_EMAILS`, else 404). `?status=&rating=&featured=&cursor=&limit=` (default 50, max 100) → `{reviews: AdminReview[] (with author {email, tier_now, completed_jobs, signup_at}), next_cursor}`; keyset on `(created_at, id) DESC`, opaque cursor. Bucket `api_admin`. | No |
+| PATCH | `/api/admin/reviews/:id` | MM149 admin. `{status? pending\|approved\|rejected, reject_reason? spam\|personal_info\|off_topic\|abusive\|duplicate\|other, featured?, featured_rank? int\|null, locale?}` → `200 AdminReview` (author null), stamps `moderated_by/at`. `422 featured_requires_approved` / `reject_reason_required` / `not_publishable` (private feedback) / `invalid_status` / `invalid_patch {field}`; `404 review_not_found`. | No |
+| GET | `/api/admin/reviews/summary` | MM149 admin. `{counts_by_status {pending, approved, rejected, private}, featured, marquee_min, rating_histogram {"1".."5"} (approved+pending+private, non-staff), avg_rating_all (same set, null when empty), prompt_state {shown_total, opted_out, capped}}`. | No |
 | POST | `/api/contact` | MM85. Public. JSON `{name (1-100), email (bare address), subject (bug\|billing\|privacy\|press\|other), message (1-2000 chars), website?}`. `website` is a honeypot: filled → `202` with a reference and nothing sent. Valid → mails `CONTACT_TO` (Reply-To the visitor), `202 {reference}` (12 chars, also in the email subject). `400 {error:"invalid_contact", field}`; `503 contact_unavailable` when email is off; `502 contact_send_failed` when Resend refuses. `contact` bucket (`CONTACT_PER_SESSION_PER_HOUR` 3, `CONTACT_PER_IP_PER_HOUR` 10; operators exempt). Never quota-charged, no DB row. | No (sync, ≤ 15 s) |
 | POST | `/api/metadata/inspect` | Inspect a file's metadata with exiftool/ffprobe (no job created). | No (sync, each tool capped at 20 s) |
 | POST | `/api/upload` | Multipart upload + conversion. Returns `{jobId}`. Spends one `ai_ops` for a model-run AI operation or a transcription, otherwise one `ops` (MM90, §4.11). | Yes (goroutine) |
