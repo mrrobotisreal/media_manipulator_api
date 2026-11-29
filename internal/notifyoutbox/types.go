@@ -28,12 +28,15 @@ const (
 	TypePaymentFailed         = "payment_failed"
 	TypeBillingWebhookFailed  = "billing_webhook_failed"
 	TypeContactSubmitted      = "contact_submitted"
+	// TypeReviewSubmitted (MM149) is a review created through PUT
+	// /api/reviews/me (never an edit); the analytics monitor mirrors it (MM150).
+	TypeReviewSubmitted = "review_submitted"
 )
 
 // Types is the closed set of event types.
 var Types = []string{
 	TypeSignup, TypeSubscriptionCreated, TypePlanChanged, TypeSubscriptionCancelled,
-	TypePaymentFailed, TypeBillingWebhookFailed, TypeContactSubmitted,
+	TypePaymentFailed, TypeBillingWebhookFailed, TypeContactSubmitted, TypeReviewSubmitted,
 }
 
 // IsType reports whether t is one of Types.
@@ -144,6 +147,20 @@ type BillingWebhookFailedPayload struct {
 type ContactSubmittedPayload struct {
 	Topic     string `json:"topic"`
 	Reference string `json:"reference"`
+}
+
+// ReviewSubmittedPayload: a review was created (MM149, design REVIEWS.md §6).
+// No review text, no display name, no user or job id: the facts the monitor
+// needs to say "New review (★4) waiting" and nothing more.
+type ReviewSubmittedPayload struct {
+	Rating        int    `json:"rating"`
+	HasText       bool   `json:"has_text"`
+	ConsentPublic bool   `json:"consent_public"`
+	Locale        string `json:"locale"`
+	// Tool is the tool id the review is about; "" = the whole site.
+	Tool string `json:"tool"`
+	// Tier is the author's plan at submit (free|premium|pro).
+	Tier string `json:"tier"`
 }
 
 // Metrics is the slice of *metrics.Registry the outbox reports to.

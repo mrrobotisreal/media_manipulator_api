@@ -672,6 +672,10 @@ type Config struct {
 	Burst BurstConfig
 	// Lab is the private Lab configuration (MM138, lab.go).
 	Lab LabConfig
+	// Reviews is the reviews configuration (MM149, reviews.go).
+	Reviews ReviewsConfig
+	// Admin is the /api/admin email allowlist (MM149, reviews.go).
+	Admin AdminConfig
 
 	// DR AI Chat Test Lab (/dr/demos/chat-lab) — a ChatGPT-style chat backed by
 	// OpenRouter, called from THIS API (never from the Next.js layer) so the key
@@ -1160,6 +1164,8 @@ func Load() *Config {
 		Assistant: loadAssistantConfig(),
 		Burst:     loadBurstConfig(),
 		Lab:       loadLabConfig(),
+		Reviews:   loadReviewsConfig(),
+		Admin:     loadAdminConfig(),
 
 		// DR AI Chat Test Lab (see struct doc). The key is the one true secret
 		// here — never log or echo it.
