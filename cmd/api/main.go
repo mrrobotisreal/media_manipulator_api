@@ -402,6 +402,9 @@ func main() {
 		contactHandler.SetOutbox(notifyoutbox.PoolWriter{Pool: pool})
 	}
 	accountHandler.SetMailer(emailSvc)
+	// MM149: reviews (/api/reviews, dark behind REVIEWS_ENABLED) and the first
+	// product-data admin group (/api/admin, off while API_ADMIN_EMAILS is empty).
+	reviewHandler, adminEmailsVal = newReviewsWiring(cfg, store, logging)
 	// MA23: push before email when PUSH_ENABLED; otherwise email only, as before.
 	jobManager.SetJobFinishedNotifier(buildJobNotifier(ctx, cfg, store, emailSvc, analyticsEmitter, metricsReg, logging, newFCMSender))
 	if cfg.EmailDigestInterval > 0 {
@@ -522,6 +525,10 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 		"http://localhost:41999",
 		// Standalone Double Raven portal — web deployment on Vercel.
 		"https://drportal.wintrow.dev",
+		// MM149: the admin dashboard (media-manipulator-admin-ui) calls the
+		// /api/admin routes. Its dev server is `next dev` on :3000, already
+		// listed above as http://localhost:3000.
+		"https://admin.media-manipulator.com",
 	}
 	// MM92: the per-locale translator deployments (MM52/MM56, design
 	// TRANSLATOR_WORKBENCH.md §2.6) live at `<prefix>.translate.media-manipulator.com`
@@ -703,6 +710,11 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 		// MM138 Lab: /api/lab/* behind the LAB_EMAILS gate (404 for everyone
 		// else, also when LAB_EMAILS is empty). nil (tests) mounts nothing.
 		mountLab(api)
+		// MM149 reviews: /api/reviews/* only when REVIEWS_ENABLED; /api/admin/*
+		// behind RequireAdminEmail (404 for everyone else), only when
+		// API_ADMIN_EMAILS is set. Never quota-charged (no POST in quotaRoutes);
+		// the reviews_me / reviews_prompt / api_admin buckets limit them.
+		mountReviews(api)
 
 		// Double Raven partner portal document API. ALWAYS Firebase-gated and
 		// fail-closed via RequireDoubleRavenAuth (nil verifier -> 503; bad/missing
@@ -1135,9 +1147,14 @@ func routeLimitDispatcher(cfg *config.Config, limiter *limits.Limiter, guard fun
 	shareGuard := guard("share_public", "share", 0, cfg.RateLimitSharePerIPPerHour)
 	// MM104: Medi's two buckets depend on the body's surface.
 	assistantGuard := assistantBuckets(cfg, guard)
+	// MM149: PUT/DELETE /api/reviews/me, prompt events and every /api/admin route.
+	reviewGuards := reviewRouteGuards(cfg, guard)
 	return func(c *gin.Context) {
 		if c.Request.Method == http.MethodGet && strings.HasPrefix(c.Request.URL.Path, "/api/share/") {
 			shareGuard(c)
+			return
+		}
+		if reviewGuards(c) {
 			return
 		}
 		if c.Request.Method != http.MethodPost {

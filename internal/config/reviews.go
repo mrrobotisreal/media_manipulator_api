@@ -18,6 +18,12 @@ type ReviewsConfig struct {
 	// MarqueeMin is REVIEWS_MARQUEE_MIN, echoed by GET /api/admin/reviews/summary
 	// so the admin page can say "k to go". The UI owns the real threshold.
 	MarqueeMin int
+	// MeWritesPerUserPerHour bounds PUT/DELETE /api/reviews/me
+	// (REVIEWS_ME_PER_USER_PER_HOUR, design §6: 10/h per user);
+	// PromptEventsPerUserPerHour bounds POST /api/reviews/prompt-events
+	// (REVIEWS_PROMPT_EVENTS_PER_USER_PER_HOUR: 30/h per user).
+	MeWritesPerUserPerHour     int
+	PromptEventsPerUserPerHour int
 }
 
 // AdminConfig is the first product-data admin surface (MM149, design §6 D4).
@@ -25,6 +31,9 @@ type AdminConfig struct {
 	// Emails is API_ADMIN_EMAILS, lowercased. Empty means /api/admin does not
 	// mount at all. A caller passes only with a verified Firebase email on it.
 	Emails []string
+	// RequestsPerUserPerHour is the /api/admin group's own rate bucket
+	// (API_ADMIN_PER_USER_PER_HOUR). Operators are exempt like every bucket.
+	RequestsPerUserPerHour int
 }
 
 func nonNegativeEnvInt(key string, def int) int {
@@ -43,9 +52,15 @@ func loadReviewsConfig() ReviewsConfig {
 		FailCooldownMin:    nonNegativeEnvInt("REVIEW_FAIL_COOLDOWN_MIN", 60),
 		PromptLifetimeMax:  nonNegativeEnvInt("REVIEW_PROMPT_LIFETIME_MAX", 3),
 		MarqueeMin:         nonNegativeEnvInt("REVIEWS_MARQUEE_MIN", 8),
+
+		MeWritesPerUserPerHour:     getEnvInt("REVIEWS_ME_PER_USER_PER_HOUR", 10),
+		PromptEventsPerUserPerHour: getEnvInt("REVIEWS_PROMPT_EVENTS_PER_USER_PER_HOUR", 30),
 	}
 }
 
 func loadAdminConfig() AdminConfig {
-	return AdminConfig{Emails: splitCSVLower(getEnv("API_ADMIN_EMAILS", ""))}
+	return AdminConfig{
+		Emails:                 splitCSVLower(getEnv("API_ADMIN_EMAILS", "")),
+		RequestsPerUserPerHour: getEnvInt("API_ADMIN_PER_USER_PER_HOUR", 1200),
+	}
 }
