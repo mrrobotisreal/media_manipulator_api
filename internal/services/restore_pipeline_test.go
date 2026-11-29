@@ -221,10 +221,10 @@ func TestBuildRestoreModelCommands(t *testing.T) {
 
 func TestParseRestoreProgressLine(t *testing.T) {
 	tests := []struct {
-		line     string
-		done     int
-		total    int
-		ok       bool
+		line  string
+		done  int
+		total int
+		ok    bool
 	}{
 		{"PROGRESS 5/100\n", 5, 100, true},
 		{"  PROGRESS 100/100", 100, 100, true},

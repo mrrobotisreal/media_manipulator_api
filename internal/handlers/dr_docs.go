@@ -73,29 +73,29 @@ func NewDrDocsHandler(pool *pgxpool.Pool, cfg *config.Config, s3Client *s3.Clien
 // still use the ":slug" param name to avoid a wildcard-name conflict panic. The
 // interpretation per route:
 //
-//   READ (slug, drSlugPattern-validated):  GET /docs/:slug, GET /docs/:slug/revisions,
-//                                           GET /docs/:slug/revisions/:rev
-//   MUTATION (UUID, drDocIDParam):          PUT/DELETE /docs/:slug, POST /docs/:slug/publish,
-//                                           POST|PUT|DELETE /docs/:slug/edit,
-//                                           POST /docs/:slug/edit/publish,
-//                                           POST /docs/:slug/assets[/:assetId/complete],
-//                                           DELETE /docs/:slug/assets/:assetId
+//	READ (slug, drSlugPattern-validated):  GET /docs/:slug, GET /docs/:slug/revisions,
+//	                                        GET /docs/:slug/revisions/:rev
+//	MUTATION (UUID, drDocIDParam):          PUT/DELETE /docs/:slug, POST /docs/:slug/publish,
+//	                                        POST|PUT|DELETE /docs/:slug/edit,
+//	                                        POST /docs/:slug/edit/publish,
+//	                                        POST /docs/:slug/assets[/:assetId/complete],
+//	                                        DELETE /docs/:slug/assets/:assetId
 func RegisterDrDocsRoutes(r gin.IRouter, h *DrDocsHandler) {
 	r.GET("/docs", h.ListDocs)
 	r.POST("/docs", h.CreateDoc)
-	r.GET("/docs/:slug", h.GetDoc)                            // slug
-	r.PUT("/docs/:slug", h.UpdateDoc)                         // UUID — draft autosave
-	r.DELETE("/docs/:slug", h.DeleteDoc)                      // UUID — creator-only soft delete
-	r.POST("/docs/:slug/publish", h.PublishDoc)               // UUID — draft publish
-	r.POST("/docs/:slug/edit", h.StartOrResumeEdit)           // UUID — start/resume edit session
-	r.PUT("/docs/:slug/edit", h.UpdateEdit)                   // UUID — edit-session autosave
-	r.POST("/docs/:slug/edit/publish", h.PublishEdit)         // UUID — publish edit changes
-	r.DELETE("/docs/:slug/edit", h.DiscardEdit)               // UUID — discard edit session
-	r.GET("/docs/:slug/revisions", h.ListRevisions)           // slug — version history
-	r.GET("/docs/:slug/revisions/:rev", h.GetRevision)        // slug + positive int
-	r.POST("/docs/:slug/assets", h.PresignAsset)              // UUID
+	r.GET("/docs/:slug", h.GetDoc)                                  // slug
+	r.PUT("/docs/:slug", h.UpdateDoc)                               // UUID — draft autosave
+	r.DELETE("/docs/:slug", h.DeleteDoc)                            // UUID — creator-only soft delete
+	r.POST("/docs/:slug/publish", h.PublishDoc)                     // UUID — draft publish
+	r.POST("/docs/:slug/edit", h.StartOrResumeEdit)                 // UUID — start/resume edit session
+	r.PUT("/docs/:slug/edit", h.UpdateEdit)                         // UUID — edit-session autosave
+	r.POST("/docs/:slug/edit/publish", h.PublishEdit)               // UUID — publish edit changes
+	r.DELETE("/docs/:slug/edit", h.DiscardEdit)                     // UUID — discard edit session
+	r.GET("/docs/:slug/revisions", h.ListRevisions)                 // slug — version history
+	r.GET("/docs/:slug/revisions/:rev", h.GetRevision)              // slug + positive int
+	r.POST("/docs/:slug/assets", h.PresignAsset)                    // UUID
 	r.POST("/docs/:slug/assets/:assetId/complete", h.CompleteAsset) // UUID
-	r.DELETE("/docs/:slug/assets/:assetId", h.DeleteAsset)    // UUID
+	r.DELETE("/docs/:slug/assets/:assetId", h.DeleteAsset)          // UUID
 
 	// Documentation filesystem (dr_doc_folders.go). Folder CRUD lives under
 	// the DISTINCT /doc-folders prefix — registering /docs/folders would

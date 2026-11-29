@@ -234,29 +234,29 @@ type DrChatAttachment struct {
 // reasoning stream (nil when none), Status/ErrorMessage record how the turn
 // ended, and the usage/cost fields come from OpenRouter's usage accounting.
 type DrChatMessage struct {
-	ID               string                  `json:"id"`
-	Role             string                  `json:"role"`
-	AuthorEmail      *string                 `json:"authorEmail"`
-	Content          string                  `json:"content"`
-	Reasoning        *string                 `json:"reasoning"`
-	Model            *string                 `json:"model"`
-	ReasoningEffort  *string                 `json:"reasoningEffort"`
-	Status           string                  `json:"status"`
-	ErrorMessage     *string                 `json:"errorMessage"`
-	PromptTokens     *int                    `json:"promptTokens"`
-	CompletionTokens *int                    `json:"completionTokens"`
-	ReasoningTokens  *int                    `json:"reasoningTokens"`
-	TotalCostUsd     *float64                `json:"totalCostUsd"`
+	ID               string   `json:"id"`
+	Role             string   `json:"role"`
+	AuthorEmail      *string  `json:"authorEmail"`
+	Content          string   `json:"content"`
+	Reasoning        *string  `json:"reasoning"`
+	Model            *string  `json:"model"`
+	ReasoningEffort  *string  `json:"reasoningEffort"`
+	Status           string   `json:"status"`
+	ErrorMessage     *string  `json:"errorMessage"`
+	PromptTokens     *int     `json:"promptTokens"`
+	CompletionTokens *int     `json:"completionTokens"`
+	ReasoningTokens  *int     `json:"reasoningTokens"`
+	TotalCostUsd     *float64 `json:"totalCostUsd"`
 	// Per-response performance metrics (assistant messages persisted after the
 	// 20260710001 migration; NULL on historical rows — no backfill possible).
-	DurationMs   *int    `json:"durationMs"`   // request start → terminal, incl. tool rounds
-	ReasoningMs  *int    `json:"reasoningMs"`  // summed thinking time; NULL when no reasoning
-	FirstTokenMs *int    `json:"firstTokenMs"` // request start → first streamed delta
-	RequestType  *string `json:"requestType"`  // "text"|"file"|"image"|"pdf"|"audio"|"mixed"
-	CreatedAt    UTCTime `json:"createdAt"`
-	Attachments      []DrChatAttachment      `json:"attachments"`
-	ToolActivity     []DrChatToolActivity    `json:"toolActivity"` // null when the turn used no tools
-	Feedback         []DrChatMessageFeedback `json:"feedback"`     // assistant messages; null when none — BOTH users' rows (shared steering signals)
+	DurationMs   *int                    `json:"durationMs"`   // request start → terminal, incl. tool rounds
+	ReasoningMs  *int                    `json:"reasoningMs"`  // summed thinking time; NULL when no reasoning
+	FirstTokenMs *int                    `json:"firstTokenMs"` // request start → first streamed delta
+	RequestType  *string                 `json:"requestType"`  // "text"|"file"|"image"|"pdf"|"audio"|"mixed"
+	CreatedAt    UTCTime                 `json:"createdAt"`
+	Attachments  []DrChatAttachment      `json:"attachments"`
+	ToolActivity []DrChatToolActivity    `json:"toolActivity"` // null when the turn used no tools
+	Feedback     []DrChatMessageFeedback `json:"feedback"`     // assistant messages; null when none — BOTH users' rows (shared steering signals)
 }
 
 // DrChatMessageFeedback is one user's rating of an assistant message.

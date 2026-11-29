@@ -229,7 +229,7 @@ func taskDescriptionsEqual(a, b []byte) bool {
 }
 
 // renderTaskDescriptionValue is the activity-feed rendering of a description:
-// '' when absent, an '(updated)' marker when present — block JSON is never
+// ” when absent, an '(updated)' marker when present — block JSON is never
 // dumped into activity rows.
 func renderTaskDescriptionValue(raw []byte) string {
 	if len(raw) == 0 {
@@ -264,7 +264,7 @@ type taskActivityRow struct {
 // diffTaskUpdate produces one activity row per changed field (no-op sets are
 // suppressed). Assignee changes use action 'assigned'; everything else
 // 'updated'. Labels render comma-joined; descriptions render as markers via
-// renderTaskDescriptionValue; empty values render as ''.
+// renderTaskDescriptionValue; empty values render as ”.
 func diffTaskUpdate(old, new taskFields) []taskActivityRow {
 	var rows []taskActivityRow
 	if old.Title != new.Title {
@@ -417,8 +417,8 @@ func (s scannedTask) fields() taskFields {
 
 // insertTaskActivity appends the given rows to dr_task_activity inside the
 // caller's transaction. Rows with Field == "" (created/archived/restored) store
-// NULL for field/old/new; per-field rows store their values verbatim (''
-// included — '' is the documented empty rendering).
+// NULL for field/old/new; per-field rows store their values verbatim (”
+// included — ” is the documented empty rendering).
 func insertTaskActivity(ctx context.Context, tx pgx.Tx, taskID, actorUID, actorEmail string, rows []taskActivityRow) error {
 	for _, r := range rows {
 		var field, oldV, newV *string
