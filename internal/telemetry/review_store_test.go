@@ -284,3 +284,30 @@ func TestReviewStorePostgres(t *testing.T) {
 
 func boolPtr(b bool) *bool    { return &b }
 func strPtr(s string) *string { return &s }
+
+// A binary deployed before 20261129001_add_reviews runs must keep account
+// export and account deletion working (MM_REVIEWS_PREMIGRATION_TEST_DSN: a
+// throwaway database migrated up to, but not including, add_reviews).
+func TestReviewHooksBeforeMigration(t *testing.T) {
+	dsn := os.Getenv("MM_REVIEWS_PREMIGRATION_TEST_DSN")
+	if dsn == "" {
+		t.Skip("MM_REVIEWS_PREMIGRATION_TEST_DSN not set")
+	}
+	if !strings.Contains(dsn, "_tmp") && !strings.Contains(dsn, "_it") {
+		t.Fatal("refusing a DSN that is not a throwaway (_tmp / _it) database")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	s := &Store{Pool: pool, WriteTimeout: 5 * time.Second}
+	u := uuid.NewString()
+	if exp, err := s.ExportReviewsForUser(ctx, u); err != nil || len(exp.Reviews) != 0 {
+		t.Fatalf("export before migration: %+v %v", exp, err)
+	}
+	if _, _, err := s.DeleteUserSettingsAndGrants(ctx, u); err != nil {
+		t.Fatalf("account delete before migration: %v", err)
+	}
+}

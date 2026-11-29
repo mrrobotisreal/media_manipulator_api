@@ -440,6 +440,15 @@ func (s *Store) ExportReviewsForUser(ctx context.Context, userID string) (*Revie
 	}
 	ctx, cancel := s.ctx(ctx)
 	defer cancel()
+	// A binary deployed before the add_reviews migration must not turn every
+	// account export into a 503: no tables = nothing to export.
+	var exists bool
+	if err := s.Pool.QueryRow(ctx, reviewTablesExistSQL).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if !exists {
+		return &ReviewExport{Reviews: []Review{}}, nil
+	}
 	rows, err := s.reviewRows(ctx, reviewExportSQL, userID)
 	if err != nil {
 		return nil, err
