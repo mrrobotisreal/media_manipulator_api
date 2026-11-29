@@ -12,9 +12,11 @@ func TestNormalizeBody(t *testing.T) {
 	}{
 		{"empty", "   \n\t ", "", false, false, false},
 		{"trim and collapse", "  Great   tool,\n\n  no   watermark at all!  ", "Great tool, no watermark at all!", false, false, false},
-		{"html stripped", "<b>Bold</b> claim <script>alert(1)</script>that is long enough", "Bold claim alert(1) that is long enough", false, false, false},
+		{"html stripped", "<b>Bold</b> claim <script>alert(1)</script> that is long enough", "Bold claim alert(1) that is long enough", false, false, false},
+		{"inline tags vanish", "Removed it in two <b>seconds</b>, really.", "Removed it in two seconds, really.", false, false, false},
+		{"block tags separate words", "First line<br>second line<p>third para</p>", "First line second line third para", false, false, false},
 		{"encoded html stripped", "&lt;img src=x onerror=alert(1)&gt; this is a long enough body", "this is a long enough body", false, false, false},
-		{"control and zero-width dropped", "Nice\u0000 tool​ with‮ no bidi tricks at all", "Nice tool with no bidi tricks at all", false, false, false},
+		{"control and zero-width dropped", "Nice\u0000 tool\u200b with\u202e no bidi tricks at all", "Nice tool with no bidi tricks at all", false, false, false},
 		{"too short", "Great tool!", "Great tool!", true, false, false},
 		{"exactly 20", strings.Repeat("a", 20), strings.Repeat("a", 20), false, false, false},
 		{"exactly 500", strings.Repeat("я", 500), strings.Repeat("я", 500), false, false, false},

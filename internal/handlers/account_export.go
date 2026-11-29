@@ -25,7 +25,7 @@ import (
 //	429 {"error":"export_rate_limited","retryAfterSeconds":N}   > 3 per hour per user
 //
 // Members: history.json, projects.json, files.json, voices.json, presets.json,
-// caption-looks.json (MM122), assistant.json, account.json, README.txt, and
+// caption-looks.json (MM122), reviews.json (MM149), assistant.json, account.json, README.txt, and
 // metadata-reports/<jobId>.json for each job whose cached metadata still exists.
 // The zip is written straight to the response (archive/zip over a streaming
 // writer, no temp file); only metadata is exported: never media bytes, storage
@@ -65,6 +65,13 @@ type PresetExportStore interface {
 // caption-looks.json.
 type CaptionLookExportStore interface {
 	ExportStudioCaptionLooks(ctx context.Context, userID string) ([]telemetry.StudioCaptionLook, error)
+}
+
+// ReviewExportStore lists reviews and the review prompt state for the export
+// (MM149). Optional: a store that does not implement it exports an empty
+// reviews.json.
+type ReviewExportStore interface {
+	ExportReviewsForUser(ctx context.Context, userID string) (*telemetry.ReviewExport, error)
 }
 
 // AssistantExportStore lists Medi conversations for the export (MM104).
@@ -219,6 +226,12 @@ func (h *AccountDataHandler) Export(c *gin.Context) {
 							looks, serr = ls.ExportStudioCaptionLooks(ctx, u.ID)
 						}
 					}
+					var revs *telemetry.ReviewExport
+					if serr == nil {
+						if rs, ok := d.Store.(ReviewExportStore); ok {
+							revs, serr = rs.ExportReviewsForUser(ctx, u.ID)
+						}
+					}
 					var convs []telemetry.AssistantExportConversation
 					if serr == nil {
 						if as, ok := d.Store.(AssistantExportStore); ok {
@@ -234,7 +247,7 @@ func (h *AccountDataHandler) Export(c *gin.Context) {
 					if serr != nil {
 						err = serr
 					} else {
-						h.writeExport(c, u, settings, jobs, projects, files, metaJobs, voices, presets, looks, convs, pushMeta, now)
+						h.writeExport(c, u, settings, jobs, projects, files, metaJobs, voices, presets, looks, revs, convs, pushMeta, now)
 						return
 					}
 				}
@@ -247,7 +260,7 @@ func (h *AccountDataHandler) Export(c *gin.Context) {
 
 func (h *AccountDataHandler) writeExport(c *gin.Context, u *models.User, st *telemetry.UserSettings,
 	jobs []telemetry.ExportJob, projects []telemetry.ExportProject, files []telemetry.ExportFile, metaJobs []string,
-	voices []telemetry.ExportVoice, presets []telemetry.PhotoPreset, looks []telemetry.StudioCaptionLook, convs []telemetry.AssistantExportConversation,
+	voices []telemetry.ExportVoice, presets []telemetry.PhotoPreset, looks []telemetry.StudioCaptionLook, revs *telemetry.ReviewExport, convs []telemetry.AssistantExportConversation,
 	pushMeta []telemetry.PushTokenMeta, now time.Time) {
 	d := h.export
 
@@ -318,6 +331,27 @@ func (h *AccountDataHandler) writeExport(c *gin.Context, u *models.User, st *tel
 			entry["style"] = json.RawMessage(l.Style)
 		}
 		lookList = append(lookList, entry)
+	}
+	// MM149: the user's reviews (including a soft-deleted one we still hold
+	// until the account goes) and the prompt ladder state.
+	reviewList := make([]map[string]any, 0)
+	var promptOut map[string]any
+	if revs != nil {
+		for i := range revs.Reviews {
+			r := &revs.Reviews[i]
+			reviewList = append(reviewList, map[string]any{
+				"id": r.ID, "rating": r.Rating, "body": nilIfEmpty(r.Body), "locale": r.Locale, "tool": nilIfEmpty(r.Tool),
+				"jobId": nilIfEmpty(r.JobID), "displayMode": r.DisplayMode, "displayName": nilIfEmpty(r.DisplayName),
+				"role": nilIfEmpty(r.Role), "planAtReview": r.TierAtSubmit, "consentPublic": r.ConsentPublic,
+				"status": r.Status, "rejectReason": nilIfEmpty(r.RejectReason), "featured": r.Featured, "source": r.Source,
+				"createdAt": rfc(r.CreatedAt), "updatedAt": rfc(r.UpdatedAt), "editedAt": rfcp(r.EditedAt), "deletedAt": rfcp(r.DeletedAt),
+			})
+		}
+		p := revs.Prompt
+		promptOut = map[string]any{
+			"timesAsked": p.Shows, "lastAskedAt": rfcp(p.LastShownAt), "lastAnswer": nilIfEmpty(p.LastAction),
+			"nextAskAt": rfcp(p.NextEligibleAt), "optedOut": p.OptedOut,
+		}
 	}
 	// MM104: Medi conversations with their messages (text, tool calls, op
 	// summaries). Frames were never stored, so none can be exported.
@@ -395,6 +429,10 @@ func (h *AccountDataHandler) writeExport(c *gin.Context, u *models.User, st *tel
 	}}, {"caption-looks.json", map[string]any{
 		"note":  "Your saved Darkroom caption looks: name, dates and the caption style each one applies (font, colours, outline, position, animation).",
 		"looks": lookList,
+	}}, {"reviews.json", map[string]any{
+		"note":    "Your review of Media Manipulator (and a deleted one we still hold until your account is deleted), with its moderation status, plus how often we asked you for a review.",
+		"reviews": reviewList,
+		"prompt":  promptOut,
 	}}, {"assistant.json", map[string]any{
 		"note":          "Your Medi conversations: every message you sent and every answer, with the edits Medi made. Preview images sent to Medi are never stored, so none are included.",
 		"conversations": convList,
@@ -485,6 +523,8 @@ presets.json     Your saved Aperture presets: name, category, dates and the adju
                  one applies. Thumbnails are not included.
 caption-looks.json  Your saved Darkroom caption looks: name, dates and the caption style each
                  one applies (font, colours, outline, position, animation).
+reviews.json     Your review: rating, text, the name and role you chose to show, the plan you
+                 had, its moderation status, and how often we asked you for a review.
 assistant.json   Your Medi conversations: messages, answers and the edits Medi made. Preview
                  images sent to Medi are never stored, so none are included.
 metadata-reports Metadata reports we keep for you (one document per job), if you keep them.

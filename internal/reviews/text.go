@@ -17,7 +17,10 @@ const (
 )
 
 var (
-	htmlTagRe = regexp.MustCompile(`(?s)<[^>]*>`)
+	// blockTagRe tags become a space ("a<br>b" stays two words); every other
+	// tag vanishes ("<b>seconds</b>." stays "seconds.").
+	blockTagRe = regexp.MustCompile(`(?is)</?(br|p|div|li|ul|ol|h[1-6]|tr|td|th|table|blockquote|pre|hr|section|article)\b[^>]*>`)
+	htmlTagRe  = regexp.MustCompile(`(?s)<[^>]*>`)
 	// linkRe flags a URL, a bare domain with a path or a common TLD, or an
 	// email address. It is a moderation hint, not a filter.
 	linkRe = regexp.MustCompile(`(?i)(https?://|www\.|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|\b[a-z0-9-]+\.(com|net|org|io|co|app|dev|me|ly|gg|xyz|info|biz|ru|de|uk)\b)`)
@@ -30,11 +33,13 @@ func NormalizeText(s string) string {
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "")
 	}
-	for i := 0; i < 2; i++ { // twice: "&lt;b&gt;" decodes to a tag
-		s = htmlTagRe.ReplaceAllString(s, " ")
-		s = html.UnescapeString(s)
+	strip := func(s string) string {
+		return htmlTagRe.ReplaceAllString(blockTagRe.ReplaceAllString(s, " "), "")
 	}
-	s = htmlTagRe.ReplaceAllString(s, " ")
+	for i := 0; i < 2; i++ { // twice: "&lt;b&gt;" decodes to a tag
+		s = html.UnescapeString(strip(s))
+	}
+	s = strip(s)
 	var b strings.Builder
 	b.Grow(len(s))
 	space := false
