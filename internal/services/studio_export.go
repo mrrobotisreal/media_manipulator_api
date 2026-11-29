@@ -538,7 +538,7 @@ func buildFrameExportArgs(plan StudioExportPlan, t float64, fontFile, fontsDir, 
 		t = 0
 	}
 	plan.Audio, plan.AudioTracks, plan.Ducking, plan.Loudness = nil, nil, nil, ""
-	plan.BlankVideo = true // always produce a frame, black when nothing is visible at t
+	plan.BlankVideo = true  // always produce a frame, black when nothing is visible at t
 	plan.Duration = t + 1.0 // one second of canvas past t; -frames:v 1 stops long before
 	args, stmts, videoOut, _, _ := buildExportGraph(plan, fontFile, fontsDir)
 	if sc := outputScaleFilter(plan); sc != "" {

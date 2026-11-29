@@ -57,10 +57,10 @@ func TestBuildMultiTrackExportArgs_OverlayAndMix(t *testing.T) {
 		"color=c=black:s=1920x1080:r=30:d=10.000,format=yuv420p[vbase]",
 		"[0:v]trim=start=0.000:end=5.000",
 		"setpts=PTS-STARTPTS+0.000/TB",
-		"setpts=PTS-STARTPTS+2.000/TB",       // second clip offset to its timeline start
-		"colorchannelmixer=aa=0.500",          // opacity on the top clip
+		"setpts=PTS-STARTPTS+2.000/TB", // second clip offset to its timeline start
+		"colorchannelmixer=aa=0.500",   // opacity on the top clip
 		"overlay=x=(W-w)/2:y=(H-h)/2:enable='between(t,2.000,4.000)':eof_action=pass[vout]",
-		"volume=0.300",                        // music gain
+		"volume=0.300", // music gain
 		"amix=inputs=2:normalize=0:dropout_transition=0[aout]",
 	} {
 		if !strings.Contains(fc, want) {
@@ -128,8 +128,8 @@ func TestBuildMultiTrackExportArgs_Effects(t *testing.T) {
 		"drawtext=fontfile='/usr/share/fonts/x.ttf':text='Reykjavík'",
 		"fontcolor=0xFFCC00",
 		"fade=t=in:st=4.000:d=1.500:alpha=1", // dissolve-in on the second clip
-		"afade=t=out:st=4.500:d=1.500",        // outgoing audio fades over the overlap (6 - 1.5)
-		"afade=t=in:st=0:d=1.500",             // incoming audio fades in
+		"afade=t=out:st=4.500:d=1.500",       // outgoing audio fades over the overlap (6 - 1.5)
+		"afade=t=in:st=0:d=1.500",            // incoming audio fades in
 	} {
 		if !strings.Contains(fc, want) {
 			t.Errorf("filter_complex missing %q\ngraph: %s", want, fc)
@@ -531,9 +531,9 @@ func TestBuildMultiTrackExportArgs_KeyframedMotionAndOpacity(t *testing.T) {
 
 func TestBuildMultiTrackExportArgs_SendCmdInsertion(t *testing.T) {
 	plan := StudioExportPlan{
-		Inputs:      inputs("/a.mp4"),
-		Video:       []StudioExportVideoSeg{{InputIndex: 0, SourceOut: 4, Opacity: 1}},
-		Width:       1920, Height: 1080, FPS: 30, Duration: 4,
+		Inputs: inputs("/a.mp4"),
+		Video:  []StudioExportVideoSeg{{InputIndex: 0, SourceOut: 4, Opacity: 1}},
+		Width:  1920, Height: 1080, FPS: 30, Duration: 4,
 		SendCmdPath: "/tmp/job/keyframes.cmd",
 	}
 	fc := filterComplex(t, buildMultiTrackExportArgs(plan, "libx264", "", "", "/fontsdir", "/out.mp4"))
@@ -544,9 +544,9 @@ func TestBuildMultiTrackExportArgs_SendCmdInsertion(t *testing.T) {
 
 	// Audio-only project: the sidecar rides an asendcmd on the mix output.
 	audioPlan := StudioExportPlan{
-		Inputs:      inputs("/a.mp3"),
-		Audio:       []StudioExportAudioSeg{{InputIndex: 0, SourceOut: 4, Volume: 1}},
-		Width:       1920, Height: 1080, FPS: 30, Duration: 4,
+		Inputs: inputs("/a.mp3"),
+		Audio:  []StudioExportAudioSeg{{InputIndex: 0, SourceOut: 4, Volume: 1}},
+		Width:  1920, Height: 1080, FPS: 30, Duration: 4,
 		SendCmdPath: "/tmp/job/keyframes.cmd",
 	}
 	args := buildMultiTrackExportArgs(audioPlan, "libx264", "", "", "/fontsdir", "/out.mp4")

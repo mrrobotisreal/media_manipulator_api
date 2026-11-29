@@ -93,8 +93,8 @@ func TestStripProviderPrefix(t *testing.T) {
 	}{
 		{"Anthropic: Claude Opus 4.8", "anthropic", "Claude Opus 4.8"},
 		{"OpenAI: GPT-5.5", "openai", "GPT-5.5"},
-		{"xAI: Grok 4.5", "x-ai", "Grok 4.5"},           // both normalize to "xai"
-		{"Z.AI: GLM 5.2", "z-ai", "GLM 5.2"},            // both normalize to "zai"
+		{"xAI: Grok 4.5", "x-ai", "Grok 4.5"}, // both normalize to "xai"
+		{"Z.AI: GLM 5.2", "z-ai", "GLM 5.2"},  // both normalize to "zai"
 		{"Moonshot AI: Kimi K2.6", "moonshotai", "Kimi K2.6"},
 		{"Google: Gemini 3.5 Flash", "google", "Gemini 3.5 Flash"},
 		// No colon → passthrough.

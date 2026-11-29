@@ -87,7 +87,7 @@ type DrTask struct {
 
 // DrTaskActivityEntry is one audit-feed row (one changed field per row). Field
 // is nil for created/archived/restored rows; old/new values are human-readable
-// renderings ('' for empty), never block JSON.
+// renderings (” for empty), never block JSON.
 type DrTaskActivityEntry struct {
 	ID         string  `json:"id"`
 	ActorEmail string  `json:"actorEmail"`

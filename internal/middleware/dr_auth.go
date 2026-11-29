@@ -105,7 +105,7 @@ func RequireDoubleRavenAuth(verifier ClaimsVerifier, allowedEmails []string) gin
 			// otherwise every failure mode looks identical from the outside.
 			reason := "verifier returned no claims"
 			if err != nil {
-					reason = err.Error()
+				reason = err.Error()
 			}
 			slog.Warn("double raven token verification failed", "reason", reason, "path", c.Request.URL.Path)
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid or expired credentials"})

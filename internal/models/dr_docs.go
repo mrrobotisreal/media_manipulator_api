@@ -50,12 +50,12 @@ type DrDocSummary struct {
 	// FolderID places the document in the docs-explorer tree; nil = root
 	// (additive — populated by ListDocs/GetDoc; other summary producers leave
 	// it nil and the client reconciles via the list).
-	FolderID  *string `json:"folderId"`
+	FolderID *string `json:"folderId"`
 	// NotionLink is the optional originating Notion page URL; nil when the
 	// document has no Notion twin. Surfaces "View in Notion" in the explorer.
 	NotionLink *string `json:"notionLink"`
-	CreatedAt UTCTime `json:"createdAt"`
-	UpdatedAt UTCTime `json:"updatedAt"`
+	CreatedAt  UTCTime `json:"createdAt"`
+	UpdatedAt  UTCTime `json:"updatedAt"`
 }
 
 // DrDoc is the full single-document payload: the summary metadata plus the

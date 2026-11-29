@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ func allPayloads() map[string]any {
 		TypePaymentFailed:         PaymentFailedPayload{Plan: "pro", Interval: "monthly", Attempt: 2, GraceEndsAt: "2026-11-29T12:00:00Z"},
 		TypeBillingWebhookFailed:  BillingWebhookFailedPayload{StripeEventType: "invoice.paid", ErrorClass: ErrorClassDBWrite},
 		TypeContactSubmitted:      ContactSubmittedPayload{Topic: "billing", Reference: "ABCD2345EFGH"},
+		TypeReviewSubmitted:       ReviewSubmittedPayload{Rating: 4, HasText: true, ConsentPublic: true, Locale: "de", Tool: "caption_translator", Tier: "pro"},
 	}
 }
 
@@ -125,5 +127,24 @@ func TestInsertFillsIDAndCountsFailures(t *testing.T) {
 	}
 	if m.writeFails["other"] != 1 || m.writeFails[TypeSignup] != 1 {
 		t.Errorf("write failures = %v", m.writeFails)
+	}
+}
+
+// MM149/MM150 cross-repo contract: review_submitted carries exactly these keys.
+func TestReviewSubmittedPayloadKeys(t *testing.T) {
+	raw, _ := json.Marshal(ReviewSubmittedPayload{})
+	var m map[string]any
+	_ = json.Unmarshal(raw, &m)
+	want := []string{"consent_public", "has_text", "locale", "rating", "tier", "tool"}
+	got := make([]string, 0, len(m))
+	for k := range m {
+		got = append(got, k)
+	}
+	sort.Strings(got)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("review_submitted keys = %v, want %v", got, want)
+	}
+	if TypeReviewSubmitted != "review_submitted" || !IsType(TypeReviewSubmitted) {
+		t.Fatal("type string is the MM150 monitor type")
 	}
 }

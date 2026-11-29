@@ -27,16 +27,16 @@ import (
 // ----------------------------------------------------------------------- //
 
 const (
-	drMaxImageAssetBytes int64 = 10 << 20  // 10 MiB
-	drMaxVideoAssetBytes int64 = 200 << 20 // 200 MiB
-	drMaxFileAssetBytes  int64 = 25 << 20  // 25 MiB
-	drMaxDocAssets             = 50
-	drMaxContentBytes    int64 = 2 << 20 // 2 MiB
-	drMaxBlocks                = 2000
-	drMaxTitleChars            = 300
-	drMaxSummaryChars          = 1000
-	drMaxFileNameChars         = 255
-	drDerivedSummaryChars      = 200
+	drMaxImageAssetBytes  int64 = 10 << 20  // 10 MiB
+	drMaxVideoAssetBytes  int64 = 200 << 20 // 200 MiB
+	drMaxFileAssetBytes   int64 = 25 << 20  // 25 MiB
+	drMaxDocAssets              = 50
+	drMaxContentBytes     int64 = 2 << 20 // 2 MiB
+	drMaxBlocks                 = 2000
+	drMaxTitleChars             = 300
+	drMaxSummaryChars           = 1000
+	drMaxFileNameChars          = 255
+	drDerivedSummaryChars       = 200
 
 	drEmptyContent = `{"format":"dr-blocks/v1","blocks":[]}`
 )
@@ -349,9 +349,9 @@ func drCanEdit(createdBy string, allowPartnerEdits bool, callerEmail string) boo
 type startEditDecision int
 
 const (
-	startEditCreate  startEditDecision = iota // no session (or replace) → create/seed
-	startEditResume                           // session exists, plain open → return it
-	startEditConflict                         // session exists, seed-from-revision without replace → 409
+	startEditCreate   startEditDecision = iota // no session (or replace) → create/seed
+	startEditResume                            // session exists, plain open → return it
+	startEditConflict                          // session exists, seed-from-revision without replace → 409
 )
 
 func decideStartEdit(sessionExists bool, fromRevision *int, replace bool) startEditDecision {
@@ -637,7 +637,7 @@ func (h *DrDocsHandler) CompleteAsset(c *gin.Context) {
 
 	var (
 		documentID, authorUID, status, key, contentType string
-		declaredSize                                     int64
+		declaredSize                                    int64
 	)
 	err := h.pool.QueryRow(ctx, `
 SELECT document_id, author_uid, status, s3_key, content_type, size_bytes
@@ -780,9 +780,9 @@ func (h *DrDocsHandler) PublishDoc(c *gin.Context) {
 
 	var (
 		title, contentFormat, status, createdBy string
-		summary                                  *string
-		content                                  []byte
-		createdAt                                models.UTCTime
+		summary                                 *string
+		content                                 []byte
+		createdAt                               models.UTCTime
 	)
 	err := h.pool.QueryRow(ctx, `
 SELECT title, summary, status, content_format, content, created_at, COALESCE(created_by, '')

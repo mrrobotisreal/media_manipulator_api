@@ -104,24 +104,24 @@ func TestWriteVTT_HasHeader(t *testing.T) {
 
 func TestValidateCaptionTranslatorRequest_Rejects(t *testing.T) {
 	bad := PrepareCaptionJobRequest{
-		FileSize:    0,
-		InputFormat: "srt",
+		FileSize:       0,
+		InputFormat:    "srt",
 		TargetLanguage: "en",
 	}
 	if err := ValidateCaptionTranslatorRequest(bad); err == nil {
 		t.Fatalf("expected empty-file rejection")
 	}
 	too_big := PrepareCaptionJobRequest{
-		FileSize:    CaptionTranslatorMaxBytes + 1,
-		InputFormat: "srt",
+		FileSize:       CaptionTranslatorMaxBytes + 1,
+		InputFormat:    "srt",
 		TargetLanguage: "en",
 	}
 	if err := ValidateCaptionTranslatorRequest(too_big); err == nil {
 		t.Fatalf("expected max-size rejection")
 	}
 	bad_format := PrepareCaptionJobRequest{
-		FileSize:    100,
-		InputFormat: "docx",
+		FileSize:       100,
+		InputFormat:    "docx",
 		TargetLanguage: "en",
 	}
 	if err := ValidateCaptionTranslatorRequest(bad_format); err == nil {
@@ -138,12 +138,12 @@ func TestValidateCaptionTranslatorRequest_Rejects(t *testing.T) {
 
 func TestDetectCaptionFormatByExtension(t *testing.T) {
 	cases := map[string]string{
-		"foo.srt":  "srt",
-		"foo.SRT":  "srt",
-		"foo.vtt":  "vtt",
+		"foo.srt":    "srt",
+		"foo.SRT":    "srt",
+		"foo.vtt":    "vtt",
 		"foo.webvtt": "vtt",
-		"foo.txt":  "",
-		"":         "",
+		"foo.txt":    "",
+		"":           "",
 	}
 	for name, want := range cases {
 		if got := DetectCaptionFormatByExtension(name); got != want {

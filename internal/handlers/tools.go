@@ -308,11 +308,11 @@ func (h *ConversionHandler) StitchAudioToVideoUpload(c *gin.Context) {
 		Type: videoHeader.Header.Get("Content-Type"),
 	}
 	jobOptions := map[string]interface{}{
-		"mode":               "stitch_audio_to_video",
-		"format":             "mp4",
-		"stitchMode":         mode,
+		"mode":                "stitch_audio_to_video",
+		"format":              "mp4",
+		"stitchMode":          mode,
 		"trimToVideoDuration": trimToVideo,
-		"trackCount":         trackCount,
+		"trackCount":          trackCount,
 	}
 	job := h.jobManager.CreateJobWithID(jobID, originalFile, jobOptions)
 	recordJobCreated(c, h.jobManager, job, services.JobFacts{
