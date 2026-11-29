@@ -473,6 +473,33 @@ func TestSystemHealthRouteIsPublicAndNotQuotaCharged(t *testing.T) {
 	}
 }
 
+// MM145: /api/stats/public is registered and public. With no database the
+// telemetry store is disabled, so the answer is 503 — never a quota charge, a
+// route-bucket refusal or a 404.
+func TestPublicStatsRouteIsPublicAndNotQuotaCharged(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := config.Load()
+	cfg.OutputDir = t.TempDir()
+	cfg.TierQuotaEnabled = true
+	router := setupRouter(
+		cfg, nil, nil, nil, nil, nil, nil, nil, tiers.New(cfg), nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, limits.New(nil, cfg, nil, nil), metrics.New(), nil,
+	)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stats/public", nil))
+	if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"stats_unavailable"}` {
+		t.Fatalf("expected 503 stats_unavailable with no database, got %d: %s", w.Code, w.Body.String())
+	}
+	if w.Header().Get(middleware.HeaderQuotaLimit) != "" {
+		t.Fatal("public stats must not carry quota headers")
+	}
+	for _, r := range quotaRoutes {
+		if strings.Contains(r.path, "stats/public") {
+			t.Fatal("public stats must not be a quota route")
+		}
+	}
+}
+
 // A request the handler refuses (oversized file, over-limit framerate,
 // unsupported type) delivered nothing, so the unit the dispatcher spent on it
 // must come back. Five refusals in a row must leave the full allowance intact,

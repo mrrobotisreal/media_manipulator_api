@@ -644,6 +644,10 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 		// route-limit rules (only POSTs plus /api/share GETs), so it is never
 		// quota-charged; the global per-IP guard above still applies.
 		handlers.NewSystemHealthHandler(systemHealthProbes(cfg, store, limiter)).Register(api)
+		// MM145: public "N jobs completed" counter for the site (30 s cache,
+		// single-flight). Same exemptions as /system/health: a GET, so never
+		// quota-charged and outside the route buckets; GlobalIPRPS applies.
+		handlers.NewPublicStatsHandler(store, slog.Default()).Register(api)
 		// MM85: public contact form. Not in quotaRoutes (never charged); the
 		// `contact` bucket in routeLimitDispatcher limits it. nil (tests) mounts nothing.
 		handlers.RegisterContactRoutes(api, contactHandler)
