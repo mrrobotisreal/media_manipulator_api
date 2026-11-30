@@ -405,6 +405,10 @@ func main() {
 	// MM149: reviews (/api/reviews, dark behind REVIEWS_ENABLED) and the first
 	// product-data admin group (/api/admin, off while API_ADMIN_EMAILS is empty).
 	reviewHandler, adminEmailsVal = newReviewsWiring(cfg, store, logging)
+	// MM149 follow-up: the admin panel signs in to a DEDICATED admin Firebase
+	// project; with API_ADMIN_FIREBASE_PROJECT_ID set /api/admin verifies its
+	// tokens with this second verifier (nil on init failure = fail closed).
+	adminVerifierVal = newAdminVerifier(ctx, cfg, logging, middleware.NewFirebaseVerifier)
 	// MA23: push before email when PUSH_ENABLED; otherwise email only, as before.
 	jobManager.SetJobFinishedNotifier(buildJobNotifier(ctx, cfg, store, emailSvc, analyticsEmitter, metricsReg, logging, newFCMSender))
 	if cfg.EmailDigestInterval > 0 {
@@ -714,7 +718,7 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 		// behind RequireAdminEmail (404 for everyone else), only when
 		// API_ADMIN_EMAILS is set. Never quota-charged (no POST in quotaRoutes);
 		// the reviews_me / reviews_prompt / api_admin buckets limit them.
-		mountReviews(api)
+		mountReviews(cfg, api, limiter)
 
 		// Double Raven partner portal document API. ALWAYS Firebase-gated and
 		// fail-closed via RequireDoubleRavenAuth (nil verifier -> 503; bad/missing
