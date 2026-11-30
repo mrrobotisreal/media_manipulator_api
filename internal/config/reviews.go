@@ -1,5 +1,7 @@
 package config
 
+import "strings"
+
 // ReviewsConfig is the reviews configuration (MM149, docs/design/REVIEWS.md
 // §3.1 and §6, ADR-0022). With REVIEWS_ENABLED unset (the default) no
 // /api/reviews route mounts, so the UI hides every surface on 404. The
@@ -34,6 +36,13 @@ type AdminConfig struct {
 	// RequestsPerUserPerHour is the /api/admin group's own rate bucket
 	// (API_ADMIN_PER_USER_PER_HOUR). Operators are exempt like every bucket.
 	RequestsPerUserPerHour int
+	// FirebaseProjectID is API_ADMIN_FIREBASE_PROJECT_ID (MM149 follow-up): the
+	// dedicated admin Firebase project the admin panel signs in to. Set, the
+	// group verifies the Bearer token itself against this project and does not
+	// require email_verified (that project has no public sign-up). Unset (or
+	// equal to FIREBASE_PROJECT_ID), the group uses the site principal and
+	// requires a verified email. A project id is not a secret.
+	FirebaseProjectID string
 }
 
 func nonNegativeEnvInt(key string, def int) int {
@@ -62,5 +71,6 @@ func loadAdminConfig() AdminConfig {
 	return AdminConfig{
 		Emails:                 splitCSVLower(getEnv("API_ADMIN_EMAILS", "")),
 		RequestsPerUserPerHour: getEnvInt("API_ADMIN_PER_USER_PER_HOUR", 1200),
+		FirebaseProjectID:      strings.TrimSpace(getEnv("API_ADMIN_FIREBASE_PROJECT_ID", "")),
 	}
 }

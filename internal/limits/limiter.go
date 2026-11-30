@@ -372,6 +372,15 @@ func requestFields(c *gin.Context) *logger.Fields {
 // ErrDisabled is returned by helpers that assume the limiter is on.
 var ErrDisabled = errors.New("rate limiter disabled")
 
+// HashSubject hashes any subject (a uid, a session id) into the opaque form
+// the bucket keys use, for callers that build an AllowWindow key.
+func (l *Limiter) HashSubject(subject string) string {
+	if l == nil {
+		return ""
+	}
+	return l.hash(strings.TrimSpace(subject))
+}
+
 // HashIP is exposed for tests.
 func (l *Limiter) HashIP(ip string) string {
 	if l == nil {
