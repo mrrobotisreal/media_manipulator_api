@@ -26,6 +26,7 @@ func allPayloads() map[string]any {
 		TypeBillingWebhookFailed:  BillingWebhookFailedPayload{StripeEventType: "invoice.paid", ErrorClass: ErrorClassDBWrite},
 		TypeContactSubmitted:      ContactSubmittedPayload{Topic: "billing", Reference: "ABCD2345EFGH"},
 		TypeReviewSubmitted:       ReviewSubmittedPayload{Rating: 4, HasText: true, ConsentPublic: true, Locale: "de", Tool: "caption_translator", Tier: "pro"},
+		TypeToolFeedbackReceived:  ToolFeedbackReceivedPayload{Kind: "result", Verdict: "down", Tool: "ai_remove_background", ReasonsCount: 2, HasText: true, Tier: "anonymous"},
 	}
 }
 
@@ -146,5 +147,20 @@ func TestReviewSubmittedPayloadKeys(t *testing.T) {
 	}
 	if TypeReviewSubmitted != "review_submitted" || !IsType(TypeReviewSubmitted) {
 		t.Fatal("type string is the MM150 monitor type")
+	}
+}
+
+// MM164: tool_feedback_received carries exactly the six fields the MM165
+// monitor mirrors byte for byte, in this JSON shape.
+func TestToolFeedbackReceivedPayloadShape(t *testing.T) {
+	raw, err := json.Marshal(ToolFeedbackReceivedPayload{Kind: "result", Verdict: "failed", Tool: "convert", ReasonsCount: 1, HasText: false, Tier: "pro"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != `{"kind":"result","verdict":"failed","tool":"convert","reasons_count":1,"has_text":false,"tier":"pro"}` {
+		t.Fatalf("payload = %s", raw)
+	}
+	if TypeToolFeedbackReceived != "tool_feedback_received" || !IsType(TypeToolFeedbackReceived) {
+		t.Fatal("type string is the MM165 monitor type")
 	}
 }

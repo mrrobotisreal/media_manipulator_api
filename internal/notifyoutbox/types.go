@@ -31,12 +31,17 @@ const (
 	// TypeReviewSubmitted (MM149) is a review created through PUT
 	// /api/reviews/me (never an edit); the analytics monitor mirrors it (MM150).
 	TypeReviewSubmitted = "review_submitted"
+	// TypeToolFeedbackReceived (MM164) is a tool feedback record with text or a
+	// failure report (docs/design/TOOL_FEEDBACK.md §5); the analytics monitor
+	// mirrors it (MM165). A quiet thumbs up never writes one.
+	TypeToolFeedbackReceived = "tool_feedback_received"
 )
 
 // Types is the closed set of event types.
 var Types = []string{
 	TypeSignup, TypeSubscriptionCreated, TypePlanChanged, TypeSubscriptionCancelled,
 	TypePaymentFailed, TypeBillingWebhookFailed, TypeContactSubmitted, TypeReviewSubmitted,
+	TypeToolFeedbackReceived,
 }
 
 // IsType reports whether t is one of Types.
@@ -160,6 +165,26 @@ type ReviewSubmittedPayload struct {
 	// Tool is the tool id the review is about; "" = the whole site.
 	Tool string `json:"tool"`
 	// Tier is the author's plan at submit (free|premium|pro).
+	Tier string `json:"tier"`
+}
+
+// ToolFeedbackReceivedPayload: a tool feedback record arrived with text or as
+// a failure report (MM164, design TOOL_FEEDBACK.md §5). Exactly these six
+// fields: no text, no reasons, no job, user or session id, no email.
+type ToolFeedbackReceivedPayload struct {
+	// Kind is result|general.
+	Kind string `json:"kind"`
+	// Verdict is up|down|failed for a result record; for a general record it
+	// carries the general kind (idea|problem|other), which the MM165 monitor
+	// reads for its "Feedback: Idea" title (the payload has no separate field).
+	Verdict string `json:"verdict"`
+	// Tool is the job's tool id (copied from the job row), "" for a general
+	// record or a job whose row named none.
+	Tool string `json:"tool"`
+	// ReasonsCount is how many reason chips were picked (never which).
+	ReasonsCount int  `json:"reasons_count"`
+	HasText      bool `json:"has_text"`
+	// Tier is anonymous|free|premium|pro (operator is stored as pro).
 	Tier string `json:"tier"`
 }
 

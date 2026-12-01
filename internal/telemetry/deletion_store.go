@@ -360,7 +360,9 @@ func (s *Store) DeleteUserProjects(ctx context.Context, userID string) (int64, e
 }
 
 // DeleteUserSettingsAndGrants removes mm_user_settings and mm_tier_grants rows
-// of a user, and (MM149) its reviews and review prompt state. Returns (settings, grants) row counts. Idempotent.
+// of a user, (MM149) its reviews and review prompt state, and (MM164)
+// anonymises its tool feedback (user_id, body and reply email cleared; the
+// counts stay). Returns (settings, grants) row counts. Idempotent.
 func (s *Store) DeleteUserSettingsAndGrants(ctx context.Context, userID string) (settings, grants int64, err error) {
 	if !s.Enabled() {
 		return 0, 0, ErrNoStore
@@ -383,6 +385,11 @@ func (s *Store) DeleteUserSettingsAndGrants(ctx context.Context, userID string) 
 	// MM149: reviews and the prompt ladder go with the account (they are not
 	// ledgered; the mm_users cascade is the backstop).
 	if _, err := deleteUserReviews(ctx, tx, userID); err != nil {
+		return 0, 0, err
+	}
+	// MM164: tool feedback stays as anonymous counts (design TOOL_FEEDBACK.md
+	// §4); the mm_users ON DELETE SET NULL is the backstop for user_id only.
+	if _, err := anonymiseUserFeedback(ctx, tx, userID); err != nil {
 		return 0, 0, err
 	}
 	return t1.RowsAffected(), t2.RowsAffected(), tx.Commit(ctx)

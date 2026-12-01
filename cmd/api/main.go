@@ -409,6 +409,9 @@ func main() {
 	// project; with API_ADMIN_FIREBASE_PROJECT_ID set /api/admin verifies its
 	// tokens with this second verifier (nil on init failure = fail closed).
 	adminVerifierVal = newAdminVerifier(ctx, cfg, logging, middleware.NewFirebaseVerifier)
+	// MM164: tool feedback (/api/feedback + /api/admin/feedback), dark behind
+	// FEEDBACK_ENABLED until MM154 ships the legal copy.
+	feedbackHandler = newFeedbackWiring(cfg, store, jobManager, logging)
 	// MA23: push before email when PUSH_ENABLED; otherwise email only, as before.
 	jobManager.SetJobFinishedNotifier(buildJobNotifier(ctx, cfg, store, emailSvc, analyticsEmitter, metricsReg, logging, newFCMSender))
 	if cfg.EmailDigestInterval > 0 {
@@ -719,6 +722,10 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 		// API_ADMIN_EMAILS is set. Never quota-charged (no POST in quotaRoutes);
 		// the reviews_me / reviews_prompt / api_admin buckets limit them.
 		mountReviews(cfg, api, limiter)
+		// MM164 tool feedback: /api/feedback/* only when FEEDBACK_ENABLED (the
+		// admin routes ride mountReviews' /api/admin group). Never quota-charged;
+		// the feedback_put / feedback_general buckets limit the writes.
+		mountFeedback(api)
 
 		// Double Raven partner portal document API. ALWAYS Firebase-gated and
 		// fail-closed via RequireDoubleRavenAuth (nil verifier -> 503; bad/missing
@@ -1153,12 +1160,17 @@ func routeLimitDispatcher(cfg *config.Config, limiter *limits.Limiter, guard fun
 	assistantGuard := assistantBuckets(cfg, guard)
 	// MM149: PUT/DELETE /api/reviews/me, prompt events and every /api/admin route.
 	reviewGuards := reviewRouteGuards(cfg, guard)
+	// MM164: PUT /api/feedback/jobs/:jobId and POST /api/feedback/general.
+	feedbackGuards := feedbackRouteGuards(cfg, guard)
 	return func(c *gin.Context) {
 		if c.Request.Method == http.MethodGet && strings.HasPrefix(c.Request.URL.Path, "/api/share/") {
 			shareGuard(c)
 			return
 		}
 		if reviewGuards(c) {
+			return
+		}
+		if feedbackGuards(c) {
 			return
 		}
 		if c.Request.Method != http.MethodPost {

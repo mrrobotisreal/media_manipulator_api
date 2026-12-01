@@ -241,3 +241,23 @@ func TestPurgeNotifyOutboxOnlyDelivered(t *testing.T) {
 		t.Error("must be a bounded DELETE")
 	}
 }
+
+// MM164: tool feedback older than 2 years loses its text, reply email and
+// guest session id (an UPDATE, never a DELETE: the counts stay), batch-limited,
+// and only rows that still hold one, so a repeat is a no-op.
+func TestPurgeToolFeedbackTextNullsOnly(t *testing.T) {
+	r, ok := purgeRules[PurgeToolFeedbackText]
+	if !ok || r.table != "mm_tool_feedback" {
+		t.Fatal("tool_feedback_text rule missing")
+	}
+	if r.set != "body = NULL, reply_email = NULL, session_id = NULL, has_link = false" {
+		t.Errorf("set = %s", r.set)
+	}
+	if r.where != "created_at < $1 AND (body IS NOT NULL OR reply_email IS NOT NULL OR session_id IS NOT NULL)" {
+		t.Errorf("where = %s", r.where)
+	}
+	sql := purgeSQL(r)
+	if !strings.HasPrefix(sql, "UPDATE mm_tool_feedback SET") || !strings.Contains(sql, "LIMIT $2") || strings.Contains(sql, "DELETE") {
+		t.Errorf("must be a bounded UPDATE: %s", sql)
+	}
+}

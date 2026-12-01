@@ -21,9 +21,12 @@ const (
 	BurstRunsRetentionDays = 400
 	// NotifyOutboxRetentionDays keeps DELIVERED notify outbox rows (AA16).
 	NotifyOutboxRetentionDays = 30
-	PurgeBatchRows            = 5000
-	PurgeInterval             = time.Hour
-	maxPurgeBatchesPerRule    = 200
+	// ToolFeedbackTextRetentionYears clears tool feedback text, reply email and
+	// guest session id (MM164); the counts are kept.
+	ToolFeedbackTextRetentionYears = 2
+	PurgeBatchRows                 = 5000
+	PurgeInterval                  = time.Hour
+	maxPurgeBatchesPerRule         = 200
 )
 
 // PurgeStore is the slice of *telemetry.Store the purger uses.
@@ -77,6 +80,8 @@ func Cutoff(rule string, now time.Time) time.Time {
 		return day(BurstRunsRetentionDays)
 	case telemetry.PurgeNotifyOutbox:
 		return day(NotifyOutboxRetentionDays)
+	case telemetry.PurgeToolFeedbackText:
+		return now.AddDate(-ToolFeedbackTextRetentionYears, 0, 0)
 	case telemetry.PurgeAssistantUsage:
 		// 13 months, the analytics lifecycle (MM104).
 		return now.AddDate(0, -AssistantUsageRetentionMonths, 0)

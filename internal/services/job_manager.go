@@ -408,6 +408,18 @@ func (jm *JobManager) JobOwnerOf(jobID string) (JobOwner, bool) {
 	return o, ok
 }
 
+// JobFactsOf returns the tool facts a job was created with (MM164: the tool
+// feedback record copies them when the durable row has not landed yet).
+func (jm *JobManager) JobFactsOf(jobID string) (JobFacts, bool) {
+	if jm == nil || jobID == "" {
+		return JobFacts{}, false
+	}
+	jm.emitMu.RLock()
+	defer jm.emitMu.RUnlock()
+	f, ok := jm.factsByJob[jobID]
+	return f, ok
+}
+
 // takeJobOwner reads and removes a job's remembered identity. Removing on read is
 // what makes the terminal event fire at most once per job even though
 // recordTransition runs on several state changes: only the first terminal

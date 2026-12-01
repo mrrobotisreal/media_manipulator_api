@@ -105,7 +105,8 @@ func newReviewsWiring(cfg *config.Config, store *telemetry.Store, logging *slog.
 
 // mountReviews registers /api/reviews/* (only when REVIEWS_ENABLED) and the
 // /api/admin group (only when API_ADMIN_EMAILS is non-empty; every caller who
-// is not admitted gets the router's own 404).
+// is not admitted gets the router's own 404). The group carries the reviews
+// moderation routes and, when FEEDBACK_ENABLED, the MM164 feedback inbox.
 //
 // Admin-project mode (adminProjectMode): the group verifies the Bearer token
 // itself with adminVerifierVal (listed email, verification not required), then
@@ -118,7 +119,7 @@ func newReviewsWiring(cfg *config.Config, store *telemetry.Store, logging *slog.
 // Both middlewares are installed on the group BEFORE its routes register
 // (gin snapshots the chain at registration: the B3 lesson).
 func mountReviews(cfg *config.Config, api *gin.RouterGroup, limiter *limits.Limiter) {
-	if reviewHandler == nil {
+	if reviewHandler == nil && feedbackHandler == nil {
 		return
 	}
 	handlers.RegisterReviewRoutes(api, reviewHandler)
@@ -131,6 +132,8 @@ func mountReviews(cfg *config.Config, api *gin.RouterGroup, limiter *limits.Limi
 			admin.Use(middleware.RequireAdminEmail(adminEmailsVal))
 		}
 		handlers.RegisterAdminReviewRoutes(admin, reviewHandler)
+		// MM164: /api/admin/feedback* on the same group, only when FEEDBACK_ENABLED.
+		handlers.RegisterAdminFeedbackRoutes(admin, feedbackHandler)
 	}
 }
 
