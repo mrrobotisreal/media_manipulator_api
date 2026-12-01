@@ -25,7 +25,7 @@ import (
 //	429 {"error":"export_rate_limited","retryAfterSeconds":N}   > 3 per hour per user
 //
 // Members: history.json, projects.json, files.json, voices.json, presets.json,
-// caption-looks.json (MM122), reviews.json (MM149), assistant.json, account.json, README.txt, and
+// caption-looks.json (MM122), reviews.json (MM149), feedback.json (MM164), assistant.json, account.json, README.txt, and
 // metadata-reports/<jobId>.json for each job whose cached metadata still exists.
 // The zip is written straight to the response (archive/zip over a streaming
 // writer, no temp file); only metadata is exported: never media bytes, storage
@@ -72,6 +72,13 @@ type CaptionLookExportStore interface {
 // reviews.json.
 type ReviewExportStore interface {
 	ExportReviewsForUser(ctx context.Context, userID string) (*telemetry.ReviewExport, error)
+}
+
+// FeedbackExportStore lists the account's tool feedback for the export
+// (MM164). Optional: a store that does not implement it exports an empty
+// feedback.json.
+type FeedbackExportStore interface {
+	ExportToolFeedbackForUser(ctx context.Context, userID string) ([]telemetry.ToolFeedback, error)
 }
 
 // AssistantExportStore lists Medi conversations for the export (MM104).
@@ -232,6 +239,12 @@ func (h *AccountDataHandler) Export(c *gin.Context) {
 							revs, serr = rs.ExportReviewsForUser(ctx, u.ID)
 						}
 					}
+					var fbs []telemetry.ToolFeedback
+					if serr == nil {
+						if fs, ok := d.Store.(FeedbackExportStore); ok {
+							fbs, serr = fs.ExportToolFeedbackForUser(ctx, u.ID)
+						}
+					}
 					var convs []telemetry.AssistantExportConversation
 					if serr == nil {
 						if as, ok := d.Store.(AssistantExportStore); ok {
@@ -247,7 +260,7 @@ func (h *AccountDataHandler) Export(c *gin.Context) {
 					if serr != nil {
 						err = serr
 					} else {
-						h.writeExport(c, u, settings, jobs, projects, files, metaJobs, voices, presets, looks, revs, convs, pushMeta, now)
+						h.writeExport(c, u, settings, jobs, projects, files, metaJobs, voices, presets, looks, revs, fbs, convs, pushMeta, now)
 						return
 					}
 				}
@@ -260,7 +273,7 @@ func (h *AccountDataHandler) Export(c *gin.Context) {
 
 func (h *AccountDataHandler) writeExport(c *gin.Context, u *models.User, st *telemetry.UserSettings,
 	jobs []telemetry.ExportJob, projects []telemetry.ExportProject, files []telemetry.ExportFile, metaJobs []string,
-	voices []telemetry.ExportVoice, presets []telemetry.PhotoPreset, looks []telemetry.StudioCaptionLook, revs *telemetry.ReviewExport, convs []telemetry.AssistantExportConversation,
+	voices []telemetry.ExportVoice, presets []telemetry.PhotoPreset, looks []telemetry.StudioCaptionLook, revs *telemetry.ReviewExport, fbs []telemetry.ToolFeedback, convs []telemetry.AssistantExportConversation,
 	pushMeta []telemetry.PushTokenMeta, now time.Time) {
 	d := h.export
 
@@ -353,6 +366,29 @@ func (h *AccountDataHandler) writeExport(c *gin.Context, u *models.User, st *tel
 			"nextAskAt": rfcp(p.NextEligibleAt), "optedOut": p.OptedOut,
 		}
 	}
+	// MM164: the account's tool feedback (answers on results and the general
+	// box), with the job facts we copied. The inbox status and admin note are
+	// internal and not exported.
+	feedbackList := make([]map[string]any, 0, len(fbs))
+	for i := range fbs {
+		f := &fbs[i]
+		reasons := f.Reasons
+		if reasons == nil {
+			reasons = []string{}
+		}
+		var duration any
+		if f.DurationMS != nil {
+			duration = *f.DurationMS
+		}
+		feedbackList = append(feedbackList, map[string]any{
+			"id": f.ID, "kind": f.Kind, "verdict": nilIfEmpty(f.Verdict), "generalKind": nilIfEmpty(f.GeneralKind),
+			"reasons": reasons, "text": nilIfEmpty(f.Body), "jobId": nilIfEmpty(f.JobID), "tool": nilIfEmpty(f.Tool),
+			"mode": nilIfEmpty(f.Mode), "mediaKind": nilIfEmpty(f.MediaKind), "jobStatus": nilIfEmpty(f.JobStatus),
+			"jobErrorCode": nilIfEmpty(f.JobErrorCode), "durationMs": duration, "inputSize": nilIfEmpty(f.InputSizeBucket),
+			"pagePath": nilIfEmpty(f.PagePath), "surface": f.Surface, "plan": f.Tier, "locale": f.Locale,
+			"createdAt": rfc(f.CreatedAt), "updatedAt": rfc(f.UpdatedAt),
+		})
+	}
 	// MM104: Medi conversations with their messages (text, tool calls, op
 	// summaries). Frames were never stored, so none can be exported.
 	convList := make([]map[string]any, 0, len(convs))
@@ -433,6 +469,9 @@ func (h *AccountDataHandler) writeExport(c *gin.Context, u *models.User, st *tel
 		"note":    "Your review of Media Manipulator (and a deleted one we still hold until your account is deleted), with its moderation status, plus how often we asked you for a review.",
 		"reviews": reviewList,
 		"prompt":  promptOut,
+	}}, {"feedback.json", map[string]any{
+		"note":     "Your private feedback on results (thumbs up or down, the reasons you picked and any note) and anything you sent through \"Send feedback\", with the job facts we attached. Only the Media Manipulator team sees it.",
+		"feedback": feedbackList,
 	}}, {"assistant.json", map[string]any{
 		"note":          "Your Medi conversations: every message you sent and every answer, with the edits Medi made. Preview images sent to Medi are never stored, so none are included.",
 		"conversations": convList,
@@ -525,6 +564,8 @@ caption-looks.json  Your saved Darkroom caption looks: name, dates and the capti
                  one applies (font, colours, outline, position, animation).
 reviews.json     Your review: rating, text, the name and role you chose to show, the plan you
                  had, its moderation status, and how often we asked you for a review.
+feedback.json    Your private feedback: thumbs up or down on results, the reasons and notes you
+                 sent, "Send feedback" messages, and the job facts attached to each.
 assistant.json   Your Medi conversations: messages, answers and the edits Medi made. Preview
                  images sent to Medi are never stored, so none are included.
 metadata-reports Metadata reports we keep for you (one document per job), if you keep them.

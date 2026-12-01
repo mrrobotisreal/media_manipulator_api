@@ -278,3 +278,15 @@ _Avoid_: "eligible" for the job-history part alone (eligible = qualified and not
 **Featured** (MM149):
 An `approved` review Mitch picked for the marquee (`featured = true`, `featured_rank` lower first). A CHECK forbids featuring anything not approved; leaving `approved` or editing unfeatures it. `GET /api/reviews/featured` returns only approved, featured, non-staff, live reviews (`PublicReview`: no user id, email, job id or tier source), viewer locale first. The UI shows the marquee only at ≥ 8 featured (`REVIEWS_MARQUEE_MIN`).
 _Avoid_: "published" for featured (approved = published; featured = on the marquee).
+
+**Tool feedback** (MM164, `docs/design/TOOL_FEEDBACK.md`, ADR-0023):
+A private answer about one result, or a message from the general "Send feedback" box: a row of `mm_tool_feedback`. `kind = result` is one record per job per viewer (the account, or the guest's `X-MM-Session-ID`), upserted when the vote changes; the job must be the caller's (downloads' ownership rule, else 404) and its facts (`tool`, `mode`, `media_kind`, `job_status`, `job_error_code`, `duration_ms`, `input_size_bucket`) are copied by the server, never sent by the client. `kind = general` carries a `general_kind` (`idea`, `problem`, `other`), a `page_path` and, for guests, an optional `reply_email`. Never public: only the admin inbox (`/api/admin/feedback`, `status` `new`/`read`/`actioned`/`archived` plus an `admin_note`) reads it. Text, email and session id are nulled after 2 years; account deletion anonymises it; the export lists it as `feedback.json`. Dark until `FEEDBACK_ENABLED`.
+_Avoid_: "review" (a review is public, per account, starred), "rating", "survey".
+
+**Verdict** (MM164):
+A result record's answer: `up`, `down` or `failed`. `failed` is a failure report and needs a failed job; `up`/`down` need a completed one (`422 verdict_mismatch`). The admin summary's `down_rate` is `down / (up + down)` per tool; failure reports are counted apart (`failed_reported`). NULL on a general record (whose general kind rides in the outbox payload's `verdict`).
+_Avoid_: "thumbs" in code; "score".
+
+**Reason** (MM164):
+A closed-vocabulary key picked with a verdict, validated in `internal/feedback` and localised by the UI (`feedback.reasons.<key>`). Down: `quality`, `not_expected`, `too_slow`, `wrong_settings`, `other`, plus the family extras `artifacts`, `audio_artifacts`, `inaccurate_text`, `export_mismatch`; failed: `failed_on_file`, `too_long`, `unhelpful_error`, `other`; up: none. The API checks the set per verdict, not per tool family (the slug → family table is the UI's). Analytics and the outbox carry only `reasons_count`, never the keys.
+_Avoid_: "tag", "category".

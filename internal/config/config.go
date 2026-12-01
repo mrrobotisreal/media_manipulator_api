@@ -676,6 +676,8 @@ type Config struct {
 	Reviews ReviewsConfig
 	// Admin is the /api/admin email allowlist (MM149, reviews.go).
 	Admin AdminConfig
+	// Feedback is the tool feedback configuration (MM164, feedback.go).
+	Feedback FeedbackConfig
 
 	// DR AI Chat Test Lab (/dr/demos/chat-lab) — a ChatGPT-style chat backed by
 	// OpenRouter, called from THIS API (never from the Next.js layer) so the key
@@ -1166,6 +1168,7 @@ func Load() *Config {
 		Lab:       loadLabConfig(),
 		Reviews:   loadReviewsConfig(),
 		Admin:     loadAdminConfig(),
+		Feedback:  loadFeedbackConfig(),
 
 		// DR AI Chat Test Lab (see struct doc). The key is the one true secret
 		// here — never log or echo it.

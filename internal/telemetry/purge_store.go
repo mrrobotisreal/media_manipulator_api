@@ -26,6 +26,9 @@ const (
 	// PurgeNotifyOutbox (AA16): delivered notify outbox rows, kept 30 days.
 	// An undelivered row is never swept.
 	PurgeNotifyOutbox = "notify_outbox"
+	// PurgeToolFeedbackText (MM164): tool feedback older than 2 years loses its
+	// text, reply email and guest session id; the row stays as a count.
+	PurgeToolFeedbackText = "tool_feedback_text"
 )
 
 type purgeRule struct {
@@ -58,11 +61,15 @@ var purgeRules = map[string]purgeRule{
 	PurgeBurstRuns: {table: "burst_runs", where: "terminated_at IS NOT NULL AND offered_at < $1"},
 	// cutoff = now - 30 d (AA16): only delivered rows; a pending row is never swept.
 	PurgeNotifyOutbox: {table: "mm_notify_outbox", where: "delivered_at IS NOT NULL AND delivered_at < $1"},
+	// cutoff = now - 2 years (MM164, design TOOL_FEEDBACK.md §4): only rows that
+	// still hold text, an email or a session id, so a repeat finds none.
+	PurgeToolFeedbackText: {table: "mm_tool_feedback", set: "body = NULL, reply_email = NULL, session_id = NULL, has_link = false",
+		where: "created_at < $1 AND (body IS NOT NULL OR reply_email IS NOT NULL OR session_id IS NOT NULL)"},
 }
 
 // PurgeRuleNames lists the rules in the order the purger runs them.
 func PurgeRuleNames() []string {
-	return []string{PurgeUsageCounters, PurgeSafetyIncident, PurgeAPIRequestIPs, PurgeRateLimitIPs, PurgeCleanupRuns, PurgeLedgerDeleted, PurgeAccountDeletes, PurgeAssistantUsage, PurgeBurstRuns, PurgeNotifyOutbox}
+	return []string{PurgeUsageCounters, PurgeSafetyIncident, PurgeAPIRequestIPs, PurgeRateLimitIPs, PurgeCleanupRuns, PurgeLedgerDeleted, PurgeAccountDeletes, PurgeAssistantUsage, PurgeBurstRuns, PurgeNotifyOutbox, PurgeToolFeedbackText}
 }
 
 func purgeSQL(r purgeRule) string {

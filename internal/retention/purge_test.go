@@ -168,3 +168,11 @@ func TestPurgeRuleNotifyOutbox(t *testing.T) {
 		t.Errorf("notify_outbox purged %d, want 4", got[telemetry.PurgeNotifyOutbox])
 	}
 }
+
+// MM164: the tool feedback text cutoff is two years.
+func TestCutoffToolFeedbackText(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	if got, want := Cutoff(telemetry.PurgeToolFeedbackText, now), now.AddDate(-2, 0, 0); !got.Equal(want) {
+		t.Errorf("cutoff = %v, want %v", got, want)
+	}
+}
