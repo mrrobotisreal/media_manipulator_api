@@ -48,6 +48,7 @@ The rules for using Media Manipulator: acceptable use, accounts, paid plans, ref
 - 23. Changes to These Terms: We may update these Terms from time to time.
 - 24. Contact: If you have questions about these Terms, contact us at:
 - 25. The Media Manipulator App: The Media Manipulator app for Android is provided by CreaTV Ltd. and these Terms apply to it as they do to the website. To use the app you need a Media Manipulator account.
+- 26. Reviews: You keep ownership of any review you post. If you allow us to show it, you grant CreaTV Ltd. a non-exclusive, worldwide, royalty-free licence to display it, together with the name, role and other details described in Section 1.14 of the Privacy Policy, on Media Manipulator's website and apps for as long as it stays published. The licence ends when you delete the review, withdraw your consent to show it or delete your account, and the review then leaves our pages within a few minutes.
 
 ## Search keywords
 

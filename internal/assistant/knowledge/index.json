@@ -748,7 +748,7 @@
    "do not sell",
    "what do you store"
   ],
-  "tokens": 1501
+  "tokens": 1511
  },
  "pages/status": {
   "title": "Service status",
@@ -777,7 +777,7 @@
    "copyright",
    "tos"
   ],
-  "tokens": 1897
+  "tokens": 2041
  },
  "pages/tools": {
   "title": "All tools",
