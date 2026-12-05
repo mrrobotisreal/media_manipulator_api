@@ -12,6 +12,7 @@ Expert guides, tips, and insights on media conversion, optimization, and file fo
 
 ## Details
 
+- [Introducing Сумрак (Sumrak): the language app I built for myself](/blog/introducing-sumrak): Why and how I built Сумрак, a Russian-learning app of horror stories in my own cloned voice, spoken role-plays, a haunted grammar hotel and ТРКИ mock exams.
 - [Video Compression Guide: Reduce File Size Without Ruining Quality](/blog/video/video-compression-guide): Learn how video compression works, how codecs and bitrate affect quality, and how to reduce video file size for the web using practical Media Manipulator and FFmpeg concepts.
 - [Image Optimization Guide: Compress, Resize & Convert Images for the Web](/blog/image/image-optimization-guide): Learn how to optimize JPG, PNG, WebP, AVIF, and GIF files for faster websites, smaller uploads, better quality, and privacy-safe sharing.
 - [Audio Quality Guide: Bitrate, Formats, Compression & Cleanup](/blog/audio/audio-quality-guide): Learn how audio bitrate, sample rate, channels, codecs, compression, cleanup, and transcription affect file size and quality.
