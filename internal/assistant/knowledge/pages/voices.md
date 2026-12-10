@@ -14,6 +14,20 @@ I'm Mitchell Wintrow, the creator of Media Manipulator. I made two professional 
 
 - Mr. Wintrow (narration): A professional clone of my own voice, built for long-form narration: audiobooks, horror stories, explainers and voiceovers. It carries calm, amused, frightened and broken in a single read.
 - Obsidian (characters): A second professional clone tuned for character work: villains, sorcerers, game and audio-drama roles that need menace and theatre rather than a narrator's restraint.
+How to use the two ElevenLabs voices
+Open a voice with the link under its demo. A free ElevenLabs account is enough.
+Add it to your voices, then pick it in Text to Speech, in Studio, or through the API.
+For expressive reads, use Eleven v4 and audio tags such as [whispers] or [laughs].
+Make your own
+Media Manipulator now has its own voice tools, running on open models on our own servers rather than on ElevenLabs. Make a voice from your own recording, design a new one from a description, or change the voice in a recording.
+Generated speech carries an inaudible watermark. Only use your own voice, or a voice you have permission to use.
+Clone your voice
+Record 5 to 60 seconds of your own speech and have it read any text in over 20 languages.
+Design a voice
+Describe a voice, listen to free previews, and keep the one you like.
+Change a voice
+Shift the pitch of a recording instantly, or convert it to a saved voice.
+Open
 
 ## Search keywords
 
