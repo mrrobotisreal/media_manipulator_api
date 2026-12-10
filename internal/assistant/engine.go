@@ -527,7 +527,7 @@ func (r *run) exec(prep *Prepared) {
 
 	// Retrieval (design §7.3: k = 4 guide, 3 copilot) on the new message only.
 	live := r.t.Live
-	live.Surface, live.Plan = b.Surface, b.Plan
+	live.Surface, live.Plan, live.BuildStep = b.Surface, b.Plan, b.BuildStep
 	live.Locale, live.LocaleName = b.Locale, LocaleName(b.Locale)
 	live.PagePath, live.PageTitle = b.Page.Path, b.Page.Title
 	live.HasFrame = r.t.FrameURL != ""
@@ -574,8 +574,9 @@ func (r *run) exec(prep *Prepared) {
 			tools = append(tools, InspectFileTool())
 		}
 	}
-	if prep != nil && prep.EditCount >= e.Cfg.MaxEditRounds {
-		// The last edit round's result: the model may only confirm in words.
+	if prep != nil && (prep.EditCount >= e.Cfg.MaxEditRounds || b.BuildStep != nil) {
+		// The last edit round's result, or a build step's (MM210: each step is
+		// ONE undo step): the model may only confirm in words.
 		tools = withoutTool(tools, ToolApplyEdits)
 	}
 	req := Request{Model: r.model, MaxTokens: r.maxTok, Effort: r.effort, Tools: tools,
@@ -644,7 +645,16 @@ func (r *run) exec(prep *Prepared) {
 		actions := make([]ClientAction, 0, len(client))
 		var errs []string
 		invalid := map[string]string{}
+		edits := 0
 		for _, c := range client {
+			if c.Name == ToolApplyEdits && b.BuildStep != nil {
+				// MM210: a build step is one undo step, so one apply_edits call.
+				if edits++; edits > 1 {
+					invalid[c.ID] = "a build step takes ONE apply_edits call; put every op of this step in a single call"
+					errs = append(errs, invalid[c.ID])
+					continue
+				}
+			}
 			a, err := validateClientCall(c, r.surface, tools, e.Ops, e.Knowledge.Routes(), e.Knowledge)
 			if err == nil && a.Name == ToolSuggestAction && a.Kind == SuggestKindExport && r.surface == SurfaceStudio && e.Exports != nil {
 				// MM118: the export params are checked against the output table and the

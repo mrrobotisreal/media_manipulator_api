@@ -906,6 +906,38 @@
           "endSeconds"
         ],
         "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "add_clip"
+          },
+          "reason": {
+            "$ref": "#/$defs/reason"
+          },
+          "assetId": {
+            "$ref": "#/$defs/asset_id"
+          },
+          "track": {
+            "$ref": "#/$defs/track_ref"
+          },
+          "start": {
+            "$ref": "#/$defs/time"
+          },
+          "sourceIn": {
+            "$ref": "#/$defs/time"
+          },
+          "sourceOut": {
+            "$ref": "#/$defs/time"
+          }
+        },
+        "required": [
+          "op",
+          "assetId"
+        ],
+        "additionalProperties": false
       }
     ]
   },
@@ -1097,6 +1129,10 @@
       "pattern": "^#[0-9A-Fa-f]{6}$"
     },
     "cue_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "asset_id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{1,64}$"
     }

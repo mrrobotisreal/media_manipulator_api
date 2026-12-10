@@ -1425,6 +1425,22 @@
   ],
   "tokens": 315
  },
+ "recipes/studio/build-a-short-cut": {
+  "title": "Build a short cut from the bin",
+  "kind": "recipe",
+  "keywords": [
+   "Build a short cut from the bin",
+   "build a short cut",
+   "make a 20 second cut",
+   "assemble my clips",
+   "put my clips on the timeline",
+   "make a highlight reel",
+   "rough cut",
+   "make a video from my clips",
+   "cut it to length"
+  ],
+  "tokens": 697
+ },
  "recipes/studio/cinematic-grade": {
   "title": "Cinematic grade",
   "kind": "recipe",
@@ -3382,7 +3398,7 @@
    "ai guide for file converter",
    "undoable ai edits"
   ],
-  "tokens": 2628
+  "tokens": 2713
  },
  "tools/motion": {
   "title": "Motion",
