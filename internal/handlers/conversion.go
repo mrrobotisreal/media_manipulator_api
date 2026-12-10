@@ -445,8 +445,8 @@ func (h *ConversionHandler) DownloadFile(c *gin.Context) {
 	// teardown and can be lost — this is the number that cannot be.
 	//
 	// The size comes from the stat, not from the job: a job's ResultSizeBytes is
-	// only set by the pipelines that happen to know it, while the file on disk is
-	// what the visitor received.
+	// absent on jobs from before MM182 and on recorded (post-restart) results,
+	// while the file on disk is what the visitor received.
 	h.emitDownloadServedAs(c, job, info.Size(), servedFormat)
 }
 
@@ -597,6 +597,7 @@ func (h *ConversionHandler) processConversion(job *models.ConversionJob, inputPa
 	}
 	h.ensureResultMime(job, outputPath)
 	h.recordStripped(job)
+	h.recordResultSize(job, outputPath)
 	if err := h.jobManager.UpdateJobResult(job.ID, "/api/download/"+job.ID); err != nil {
 		log.Printf("failed to update job %s result: %v", job.ID, err)
 		_ = h.jobManager.UpdateJobError(job.ID, "Failed to update job result")
@@ -634,6 +635,7 @@ func (h *ConversionHandler) processTranscription(job *models.ConversionJob, inpu
 		return
 	}
 	h.ensureResultMime(job, outputPath)
+	h.recordResultSize(job, outputPath)
 	if err := h.jobManager.UpdateJobResult(job.ID, "/api/download/"+job.ID); err != nil {
 		log.Printf("failed to update job %s result: %v", job.ID, err)
 		_ = h.jobManager.UpdateJobError(job.ID, "Failed to update job result")
@@ -658,6 +660,7 @@ func (h *ConversionHandler) processSpecializedTool(job *models.ConversionJob, mo
 		return
 	}
 	h.ensureResultMime(job, outputPath)
+	h.recordResultSize(job, outputPath)
 	if err := h.jobManager.UpdateJobResult(job.ID, "/api/download/"+job.ID); err != nil {
 		log.Printf("failed to update job %s result: %v", job.ID, err)
 		_ = h.jobManager.UpdateJobError(job.ID, "Failed to update job result")
@@ -666,6 +669,24 @@ func (h *ConversionHandler) processSpecializedTool(job *models.ConversionJob, mo
 	if err := h.jobManager.UpdateJobStatus(job.ID, models.StatusCompleted); err != nil {
 		log.Printf("failed to mark job %s completed: %v", job.ID, err)
 	}
+}
+
+// recordResultSize stores the byte size of the file GET /api/download/:jobId
+// will serve for a finished standard job (MM182), so the result page can show
+// "before, after, saved" and job_completed carries output_bytes. It runs before
+// the job is marked completed, so the completion snapshot already has it. A
+// stat failure leaves the size unset (the field is omitted); it never fails the
+// job.
+func (h *ConversionHandler) recordResultSize(job *models.ConversionJob, outputPath string) {
+	if job == nil || h.jobManager == nil {
+		return
+	}
+	st, err := os.Stat(outputPath)
+	if err != nil || st.IsDir() {
+		log.Printf("result size: job %s: %v", job.ID, err)
+		return
+	}
+	_ = h.jobManager.SetResultSize(job.ID, st.Size())
 }
 
 func isTranscribeMode(job *models.ConversionJob) bool {

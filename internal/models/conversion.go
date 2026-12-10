@@ -39,8 +39,10 @@ type ConversionJob struct {
 	Stages         []TranscodeJobStage    `json:"stages,omitempty"`
 	ResultS3Key    string                 `json:"resultS3Key,omitempty"`
 	ResultFileName string                 `json:"resultFileName,omitempty"`
-	// ResultSizeBytes is the size of the packaged result artifact (e.g. the
-	// restoration tarball). Optional — only pipelines that know the size set it.
+	// ResultSizeBytes is the byte size of the file /api/download/:jobId serves
+	// (the converted file, or a packaged artifact such as the restoration
+	// tarball). Every standard conversion sets it on success (MM182); 0, and so
+	// omitted, when unknown (older jobs, failures).
 	ResultSizeBytes int64 `json:"resultSizeBytes,omitempty"`
 	// ResultMime is the server-sniffed MIME type of the result file (never
 	// client-declared). Empty until a result exists.
