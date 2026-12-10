@@ -194,6 +194,9 @@ func limitFor(l tiers.Limits, metric string) int64 {
 	case models.MetricAssistantTurns:
 		// Medi copilot turns (MM104), charged through quotaRoutes.
 		return int64(l.AssistantTurns)
+	case models.MetricConnectorCalls:
+		// AI app connector tool calls (MM208), charged by internal/connector.
+		return int64(l.ConnectorCallsPerDay)
 	case models.MetricVectorExport:
 		// Motion's own allowance (TIER_*_VECTOR_EXPORTS_PER_DAY). Counted by the
 		// vector handler itself, transactionally with the vector_exports row,
