@@ -405,6 +405,14 @@ func main() {
 	if pool != nil {
 		contactHandler.SetOutbox(notifyoutbox.PoolWriter{Pool: pool})
 	}
+	// MM180: the app waitlist (POST /api/waitlist, confirm, unsubscribe) sends
+	// its double opt-in email through the same sender; links point at this API
+	// (PUBLIC_API_BASE_URL) and land on the site (EMAIL_PUBLIC_BASE_URL).
+	var waitStore handlers.WaitlistStore
+	if store.Enabled() {
+		waitStore = store
+	}
+	waitlistHandler = handlers.NewWaitlistHandler(waitStore, emailSender, cfg.PublicAPIBaseURL, cfg.EmailPublicBaseURL, logging)
 	accountHandler.SetMailer(emailSvc)
 	// MM149: reviews (/api/reviews, dark behind REVIEWS_ENABLED) and the first
 	// product-data admin group (/api/admin, off while API_ADMIN_EMAILS is empty).
@@ -526,7 +534,7 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 	// gin.Default() with one change (MM184): the stdout request line skips the
 	// MCP spike endpoint, whose path carries the connector token.
 	router := gin.New()
-	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: mcpspike.SkipLog}), gin.Recovery())
+	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: skipAccessLog}), gin.Recovery())
 	_ = router.SetTrustedProxies([]string{"127.0.0.1", "::1"})
 
 	corsConfig := cors.DefaultConfig()
@@ -681,6 +689,9 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 		// MM85: public contact form. Not in quotaRoutes (never charged); the
 		// `contact` bucket in routeLimitDispatcher limits it. nil (tests) mounts nothing.
 		handlers.RegisterContactRoutes(api, contactHandler)
+		// MM180: the app waitlist. Not in quotaRoutes (never charged); the
+		// `waitlist` bucket in routeLimitDispatcher limits POST /api/waitlist.
+		handlers.RegisterWaitlistRoutes(api, waitlistHandler)
 		// Conversion routes — register first so per-route rate limits can
 		// be layered onto specific groups.
 		handlers.RegisterConversionRoutes(api, conversionHandler)
@@ -782,6 +793,11 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 
 	return router
 }
+
+// waitlistHandler serves /api/waitlist (MM180) and, on the admin group,
+// /api/admin/waitlist/summary; main builds it, setupRouter mounts it. nil
+// (tests) mounts nothing.
+var waitlistHandler *handlers.WaitlistHandler
 
 // contactHandler serves POST /api/contact (MM85); main builds it, setupRouter
 // mounts it. nil (tests) mounts nothing. A package variable like
@@ -1172,6 +1188,9 @@ func routeLimitDispatcher(cfg *config.Config, limiter *limits.Limiter, guard fun
 		// MM85: the public contact form mails a human; spam is the abuse
 		// surface, so a tight bucket (3/h/session, 10/h/IP by default).
 		{path: "/api/contact", routeKey: "contact", tool: "contact", sessionLimit: cfg.ContactPerSessionPerHour, ipLimit: cfg.ContactPerIPPerHour},
+		// MM180: the app waitlist sends a confirmation email to whatever address
+		// is typed, so the same tight shape as contact (3/h/session, 10/h/IP).
+		{path: handlers.WaitlistPath, routeKey: "waitlist", tool: "waitlist", sessionLimit: cfg.Waitlist.PerSessionPerHour, ipLimit: cfg.Waitlist.PerIPPerHour},
 	}
 	// MM32: the public share routes (descriptor + file, GET only) are limited like
 	// downloads' abuse surface: per IP, no session bucket (the viewer has none),

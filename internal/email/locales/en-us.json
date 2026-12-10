@@ -12,6 +12,17 @@
       "reason": "You are getting this because you turned on AI job emails in your settings.",
       "subject": "Your AI job has finished"
     },
+    "appWaitlistConfirm": {
+      "cta": "Confirm my email",
+      "ignore": "Did not ask for this? Ignore this email: an address nobody confirms is deleted within 7 days.",
+      "intro": "You asked us to tell you when the Media Manipulator app is out for {{platforms}}. Please confirm this is your email address:",
+      "platformAndroid": "Android",
+      "platformBoth": "Android and iPhone",
+      "platformIos": "iPhone",
+      "promise": "We will send you one email when the app is available for the phone you picked, then delete your address. No newsletter, nothing else.",
+      "subject": "Confirm your email for the Media Manipulator app",
+      "unsubscribe": "Remove my address from the list"
+    },
     "common": {
       "brand": "Media Manipulator",
       "greeting": "Hi {{name}},",

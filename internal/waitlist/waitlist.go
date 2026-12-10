@@ -56,7 +56,50 @@ const (
 	// ResendAfter: a repeat request for a still-unconfirmed address sends a new
 	// confirmation email at most this often (the answer is 202 either way).
 	ResendAfter = 10 * time.Minute
+	// MaxConfirmSends caps the confirmation emails one unconfirmed row can
+	// cause, so the form cannot be used to flood someone else's inbox.
+	MaxConfirmSends = 3
 )
+
+// Action is what a join request does to the list.
+type Action int
+
+const (
+	// ActionNone changes nothing visible and sends nothing (a confirmed
+	// address, or a repeat inside the resend window or past the send cap).
+	ActionNone Action = iota
+	// ActionInserted added a new unconfirmed row: send the confirmation.
+	ActionInserted
+	// ActionResent rotated the tokens of an unconfirmed row: send the
+	// confirmation again (only the newest email's links work).
+	ActionResent
+)
+
+// SendsEmail reports whether the action needs a confirmation email.
+func (a Action) SendsEmail() bool { return a == ActionInserted || a == ActionResent }
+
+// Existing is what a join request needs to know about a row already on the
+// list for the same address.
+type Existing struct {
+	Confirmed     bool
+	ConfirmSentAt time.Time
+	ConfirmSends  int
+}
+
+// DecideRepeat is the rule for a join request whose address is already on the
+// list. A confirmed row is left alone: a stranger who types someone's address
+// must not change what that person signed up for. An unconfirmed row gets the
+// new boxes added (the confirmation covers them) and a fresh confirmation
+// email, at most every ResendAfter and MaxConfirmSends times in all.
+func DecideRepeat(e Existing, now time.Time) Action {
+	if e.Confirmed {
+		return ActionNone
+	}
+	if e.ConfirmSends >= MaxConfirmSends || now.Sub(e.ConfirmSentAt) < ResendAfter {
+		return ActionNone
+	}
+	return ActionResent
+}
 
 // MaxEmail is the longest address accepted (RFC 5321 path limit).
 const MaxEmail = 254

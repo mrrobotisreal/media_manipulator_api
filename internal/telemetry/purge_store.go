@@ -29,6 +29,12 @@ const (
 	// PurgeToolFeedbackText (MM164): tool feedback older than 2 years loses its
 	// text, reply email and guest session id; the row stays as a count.
 	PurgeToolFeedbackText = "tool_feedback_text"
+	// PurgeAppWaitlistUnconfirmed (MM180): a waitlist address nobody confirmed
+	// is deleted 7 days after its last confirmation email.
+	PurgeAppWaitlistUnconfirmed = "app_waitlist_unconfirmed"
+	// PurgeAppWaitlistExpired (MM180): every waitlist address is deleted 24
+	// months after it was added, confirmed or not.
+	PurgeAppWaitlistExpired = "app_waitlist_expired"
 )
 
 type purgeRule struct {
@@ -65,11 +71,16 @@ var purgeRules = map[string]purgeRule{
 	// still hold text, an email or a session id, so a repeat finds none.
 	PurgeToolFeedbackText: {table: "mm_tool_feedback", set: "body = NULL, reply_email = NULL, session_id = NULL, has_link = false",
 		where: "created_at < $1 AND (body IS NOT NULL OR reply_email IS NOT NULL OR session_id IS NOT NULL)"},
+	// cutoff = now - 7 d (MM180): only rows still unconfirmed; the clock is the
+	// last confirmation email, so a resend gives the visitor a fresh week.
+	PurgeAppWaitlistUnconfirmed: {table: "mm_app_waitlist", where: "confirmed_at IS NULL AND confirm_sent_at < $1"},
+	// cutoff = now - 24 months (MM180): every row, confirmed or not.
+	PurgeAppWaitlistExpired: {table: "mm_app_waitlist", where: "created_at < $1"},
 }
 
 // PurgeRuleNames lists the rules in the order the purger runs them.
 func PurgeRuleNames() []string {
-	return []string{PurgeUsageCounters, PurgeSafetyIncident, PurgeAPIRequestIPs, PurgeRateLimitIPs, PurgeCleanupRuns, PurgeLedgerDeleted, PurgeAccountDeletes, PurgeAssistantUsage, PurgeBurstRuns, PurgeNotifyOutbox, PurgeToolFeedbackText}
+	return []string{PurgeUsageCounters, PurgeSafetyIncident, PurgeAPIRequestIPs, PurgeRateLimitIPs, PurgeCleanupRuns, PurgeLedgerDeleted, PurgeAccountDeletes, PurgeAssistantUsage, PurgeBurstRuns, PurgeNotifyOutbox, PurgeToolFeedbackText, PurgeAppWaitlistUnconfirmed, PurgeAppWaitlistExpired}
 }
 
 func purgeSQL(r purgeRule) string {

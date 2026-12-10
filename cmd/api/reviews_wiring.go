@@ -119,7 +119,7 @@ func newReviewsWiring(cfg *config.Config, store *telemetry.Store, logging *slog.
 // Both middlewares are installed on the group BEFORE its routes register
 // (gin snapshots the chain at registration: the B3 lesson).
 func mountReviews(cfg *config.Config, api *gin.RouterGroup, limiter *limits.Limiter) {
-	if reviewHandler == nil && feedbackHandler == nil {
+	if reviewHandler == nil && feedbackHandler == nil && waitlistHandler == nil {
 		return
 	}
 	handlers.RegisterReviewRoutes(api, reviewHandler)
@@ -134,6 +134,8 @@ func mountReviews(cfg *config.Config, api *gin.RouterGroup, limiter *limits.Limi
 		handlers.RegisterAdminReviewRoutes(admin, reviewHandler)
 		// MM164: /api/admin/feedback* on the same group, only when FEEDBACK_ENABLED.
 		handlers.RegisterAdminFeedbackRoutes(admin, feedbackHandler)
+		// MM180: /api/admin/waitlist/summary (counts only, never an address).
+		handlers.RegisterAdminWaitlistRoutes(admin, waitlistHandler)
 	}
 }
 

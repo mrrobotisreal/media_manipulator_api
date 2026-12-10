@@ -678,6 +678,8 @@ type Config struct {
 	Admin AdminConfig
 	// Feedback is the tool feedback configuration (MM164, feedback.go).
 	Feedback FeedbackConfig
+	// Waitlist is the app waitlist's rate limits (MM180, waitlist.go).
+	Waitlist WaitlistConfig
 	// MCPSpike is the Darkroom agent spike (MM184, mcp_spike.go); dark by default.
 	MCPSpike MCPSpikeConfig
 
@@ -1171,6 +1173,7 @@ func Load() *Config {
 		Reviews:   loadReviewsConfig(),
 		Admin:     loadAdminConfig(),
 		Feedback:  loadFeedbackConfig(),
+		Waitlist:  loadWaitlistConfig(),
 		MCPSpike:  loadMCPSpikeConfig(),
 
 		// DR AI Chat Test Lab (see struct doc). The key is the one true secret

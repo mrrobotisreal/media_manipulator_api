@@ -15,11 +15,15 @@
 --                    Double opt-in: confirmed_at is NULL until the visitor
 --                    opens the link in the confirmation email.
 --                    confirm_token_hash / unsubscribe_token_hash: SHA-256 hex
---                    of the tokens in that email; the tokens themselves are
---                    never stored. The confirm hash is cleared on confirm (one
---                    use); every email mints a fresh unsubscribe token.
---                    confirm_sent_at: when the last confirmation email went
---                    out (a repeat request resends at most every 10 minutes).
+--                    of the tokens in the last confirmation email; the tokens
+--                    themselves are never stored. A resend replaces both (the
+--                    newest email's links are the ones that work); a second
+--                    click on the confirm link is a no-op.
+--                    confirm_sent_at / confirm_sends: when the last
+--                    confirmation email went out and how many went out. A
+--                    repeat request for an unconfirmed address resends at most
+--                    every 10 minutes and at most 3 times in all, so nobody
+--                    can use the form to flood someone else's inbox.
 --
 -- Retention (not ledgered in mm_retained_objects; the cleanup purger's rules
 -- in internal/telemetry/purge_store.go): an unconfirmed row is deleted 7 days
@@ -42,18 +46,18 @@ CREATE TABLE IF NOT EXISTS mm_app_waitlist (
     created_at             timestamptz NOT NULL DEFAULT now(),
     confirmed_at           timestamptz,
     confirm_sent_at        timestamptz NOT NULL DEFAULT now(),
-    confirm_token_hash     text CHECK (confirm_token_hash IS NULL OR char_length(confirm_token_hash) = 64),
+    confirm_sends          smallint NOT NULL DEFAULT 1 CHECK (confirm_sends BETWEEN 0 AND 10),
+    confirm_token_hash     text NOT NULL CHECK (char_length(confirm_token_hash) = 64),
     unsubscribe_token_hash text NOT NULL CHECK (char_length(unsubscribe_token_hash) = 64),
-    -- At least one platform; a confirmed row has used its confirm token.
-    CONSTRAINT mm_app_waitlist_platform CHECK (android OR ios),
-    CONSTRAINT mm_app_waitlist_confirm_shape CHECK (confirmed_at IS NULL OR confirm_token_hash IS NULL)
+    -- At least one platform.
+    CONSTRAINT mm_app_waitlist_platform CHECK (android OR ios)
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS mm_app_waitlist_email_key
     ON mm_app_waitlist (email);
 
 CREATE UNIQUE INDEX IF NOT EXISTS mm_app_waitlist_confirm_token_key
-    ON mm_app_waitlist (confirm_token_hash) WHERE confirm_token_hash IS NOT NULL;
+    ON mm_app_waitlist (confirm_token_hash);
 
 CREATE UNIQUE INDEX IF NOT EXISTS mm_app_waitlist_unsubscribe_token_key
     ON mm_app_waitlist (unsubscribe_token_hash);

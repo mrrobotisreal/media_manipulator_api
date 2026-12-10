@@ -17,6 +17,7 @@ import (
 	"github.com/mrrobotisreal/media_manipulator_api/internal/models"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/retention"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/telemetry"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/waitlist"
 )
 
 // MM24 data export: GET /api/account/data/export streams a zip.
@@ -25,7 +26,7 @@ import (
 //	429 {"error":"export_rate_limited","retryAfterSeconds":N}   > 3 per hour per user
 //
 // Members: history.json, projects.json, files.json, voices.json, presets.json,
-// caption-looks.json (MM122), reviews.json (MM149), feedback.json (MM164), assistant.json, account.json, README.txt, and
+// caption-looks.json (MM122), reviews.json (MM149), feedback.json (MM164), waitlist.json (MM180), assistant.json, account.json, README.txt, and
 // metadata-reports/<jobId>.json for each job whose cached metadata still exists.
 // The zip is written straight to the response (archive/zip over a streaming
 // writer, no temp file); only metadata is exported: never media bytes, storage
@@ -79,6 +80,13 @@ type ReviewExportStore interface {
 // feedback.json.
 type FeedbackExportStore interface {
 	ExportToolFeedbackForUser(ctx context.Context, userID string) ([]telemetry.ToolFeedback, error)
+}
+
+// WaitlistExportStore returns the app waitlist row holding the account's
+// verified email for the export (MM180). Optional: a store that does not
+// implement it exports an empty waitlist.json.
+type WaitlistExportStore interface {
+	ExportWaitlistForUser(ctx context.Context, userID string) (*telemetry.WaitlistEntry, error)
 }
 
 // AssistantExportStore lists Medi conversations for the export (MM104).
@@ -245,6 +253,12 @@ func (h *AccountDataHandler) Export(c *gin.Context) {
 							fbs, serr = fs.ExportToolFeedbackForUser(ctx, u.ID)
 						}
 					}
+					var wait *telemetry.WaitlistEntry
+					if serr == nil {
+						if ws, ok := d.Store.(WaitlistExportStore); ok {
+							wait, serr = ws.ExportWaitlistForUser(ctx, u.ID)
+						}
+					}
 					var convs []telemetry.AssistantExportConversation
 					if serr == nil {
 						if as, ok := d.Store.(AssistantExportStore); ok {
@@ -260,7 +274,7 @@ func (h *AccountDataHandler) Export(c *gin.Context) {
 					if serr != nil {
 						err = serr
 					} else {
-						h.writeExport(c, u, settings, jobs, projects, files, metaJobs, voices, presets, looks, revs, fbs, convs, pushMeta, now)
+						h.writeExport(c, u, settings, jobs, projects, files, metaJobs, voices, presets, looks, revs, fbs, wait, convs, pushMeta, now)
 						return
 					}
 				}
@@ -273,7 +287,7 @@ func (h *AccountDataHandler) Export(c *gin.Context) {
 
 func (h *AccountDataHandler) writeExport(c *gin.Context, u *models.User, st *telemetry.UserSettings,
 	jobs []telemetry.ExportJob, projects []telemetry.ExportProject, files []telemetry.ExportFile, metaJobs []string,
-	voices []telemetry.ExportVoice, presets []telemetry.PhotoPreset, looks []telemetry.StudioCaptionLook, revs *telemetry.ReviewExport, fbs []telemetry.ToolFeedback, convs []telemetry.AssistantExportConversation,
+	voices []telemetry.ExportVoice, presets []telemetry.PhotoPreset, looks []telemetry.StudioCaptionLook, revs *telemetry.ReviewExport, fbs []telemetry.ToolFeedback, wait *telemetry.WaitlistEntry, convs []telemetry.AssistantExportConversation,
 	pushMeta []telemetry.PushTokenMeta, now time.Time) {
 	d := h.export
 
@@ -389,6 +403,22 @@ func (h *AccountDataHandler) writeExport(c *gin.Context, u *models.User, st *tel
 			"createdAt": rfc(f.CreatedAt), "updatedAt": rfc(f.UpdatedAt),
 		})
 	}
+	// MM180: the app waitlist row for the account's verified email, if any.
+	waitList := make([]map[string]any, 0, 1)
+	if wait != nil {
+		platforms := []string{}
+		if wait.Android {
+			platforms = append(platforms, "android")
+		}
+		if wait.IOS {
+			platforms = append(platforms, "ios")
+		}
+		waitList = append(waitList, map[string]any{
+			"email": wait.Email, "platforms": platforms, "language": wait.Locale, "source": wait.Source,
+			"consentTextVersion": wait.ConsentVersion, "createdAt": rfc(wait.CreatedAt),
+			"confirmedAt": rfcp(wait.ConfirmedAt), "deletedBy": rfc(waitlist.ExpiresAt(wait.CreatedAt)),
+		})
+	}
 	// MM104: Medi conversations with their messages (text, tool calls, op
 	// summaries). Frames were never stored, so none can be exported.
 	convList := make([]map[string]any, 0, len(convs))
@@ -472,6 +502,9 @@ func (h *AccountDataHandler) writeExport(c *gin.Context, u *models.User, st *tel
 	}}, {"feedback.json", map[string]any{
 		"note":     "Your private feedback on results (thumbs up or down, the reasons you picked and any note) and anything you sent through \"Send feedback\", with the job facts we attached. Only the Media Manipulator team sees it.",
 		"feedback": feedbackList,
+	}}, {"waitlist.json", map[string]any{
+		"note":    "Your place on the Media Manipulator app waitlist, if your account's email address is on it: the platforms you ticked and when you confirmed. We send it one email when the app is out for your platform, then delete it.",
+		"entries": waitList,
 	}}, {"assistant.json", map[string]any{
 		"note":          "Your Medi conversations: every message you sent and every answer, with the edits Medi made. Preview images sent to Medi are never stored, so none are included.",
 		"conversations": convList,
@@ -566,6 +599,8 @@ reviews.json     Your review: rating, text, the name and role you chose to show,
                  had, its moderation status, and how often we asked you for a review.
 feedback.json    Your private feedback: thumbs up or down on results, the reasons and notes you
                  sent, "Send feedback" messages, and the job facts attached to each.
+waitlist.json    Your place on the app waitlist, if your account's email address is on it:
+                 the platforms you ticked, when you joined and confirmed.
 assistant.json   Your Medi conversations: messages, answers and the edits Medi made. Preview
                  images sent to Medi are never stored, so none are included.
 metadata-reports Metadata reports we keep for you (one document per job), if you keep them.
