@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/connector"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/email"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/handlers"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/limits"
@@ -169,6 +170,8 @@ func TestWaitlistRoute(t *testing.T) {
 func TestAccessLogSkipsWaitlistTokens(t *testing.T) {
 	for path, want := range map[string]bool{
 		"/api/waitlist/confirm": true, "/api/waitlist/unsubscribe": true, "/api/waitlist": false, "/api/contact": false,
+		// MM208's connector sign-in continuation still skips after the merge.
+		connector.EndpointPrefix + "/authorize/abc": true,
 	} {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest(http.MethodGet, path+"?token=secret", nil)

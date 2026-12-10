@@ -362,8 +362,9 @@ func (s *Store) DeleteUserProjects(ctx context.Context, userID string) (int64, e
 // DeleteUserSettingsAndGrants removes mm_user_settings and mm_tier_grants rows
 // of a user, (MM149) its reviews and review prompt state, (MM164)
 // anonymises its tool feedback (user_id, body and reply email cleared; the
-// counts stay), and (MM180) deletes the app waitlist row holding the
-// account's email. Returns (settings, grants) row counts. Idempotent.
+// counts stay), (MM208) removes its connected AI apps and their call
+// record, and (MM180) deletes the app waitlist row holding the account's
+// email. Returns (settings, grants) row counts. Idempotent.
 func (s *Store) DeleteUserSettingsAndGrants(ctx context.Context, userID string) (settings, grants int64, err error) {
 	if !s.Enabled() {
 		return 0, 0, ErrNoStore
@@ -391,6 +392,11 @@ func (s *Store) DeleteUserSettingsAndGrants(ctx context.Context, userID string) 
 	// MM164: tool feedback stays as anonymous counts (design TOOL_FEEDBACK.md
 	// §4); the mm_users ON DELETE SET NULL is the backstop for user_id only.
 	if _, err := anonymiseUserFeedback(ctx, tx, userID); err != nil {
+		return 0, 0, err
+	}
+	// MM208: connected AI apps (their tokens cascade) and the call record go
+	// with the account; the mm_users cascade is the backstop.
+	if _, err := deleteUserConnector(ctx, tx, userID); err != nil {
 		return 0, 0, err
 	}
 	// MM180: the app waitlist row holding the account's email goes with the

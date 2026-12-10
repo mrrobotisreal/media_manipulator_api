@@ -104,6 +104,11 @@ func (h *ConversionHandler) CompleteVideoUpload(c *gin.Context) {
 	if refuseOutputHeight(c, requestedOutputHeight(req.Options)) {
 		return
 	}
+	// MM201: a bad stem count is refused before any allowance is spent.
+	if msg := invalidStemCount(req.Options, h.cfg); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
 
 	// MM90: one allowance, chosen by the job (see UploadFile).
 	if !middleware.SpendDeferredQuota(c, QuotaMetricForJob(req.Options)) {

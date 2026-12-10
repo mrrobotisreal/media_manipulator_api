@@ -177,6 +177,29 @@ func TestCutoffToolFeedbackText(t *testing.T) {
 	}
 }
 
+// MM208 decision 8: the connector's call record goes after 30 days, as do
+// grants that can no longer be used; expired tokens and abandoned sign-ins a
+// day after they expire.
+func TestConnectorPurgeRules(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	for rule, want := range map[string]time.Time{
+		telemetry.PurgeConnectorCalls:    now.AddDate(0, 0, -30),
+		telemetry.PurgeConnectorGrants:   now.AddDate(0, 0, -30),
+		telemetry.PurgeConnectorTokens:   now.AddDate(0, 0, -1),
+		telemetry.PurgeConnectorSessions: now.AddDate(0, 0, -1),
+	} {
+		if got := Cutoff(rule, now); !got.Equal(want) {
+			t.Errorf("%s cutoff %v want %v", rule, got, want)
+		}
+	}
+	f := &fakePurgeDB{rows: map[string]int64{telemetry.PurgeConnectorCalls: 7}}
+	p := NewPurger(f, nil)
+	p.SetClock(func() time.Time { return now })
+	if got := p.Run(t.Context(), false); got[telemetry.PurgeConnectorCalls] != 7 {
+		t.Errorf("connector_calls purged %d, want 7", got[telemetry.PurgeConnectorCalls])
+	}
+}
+
 // MM180: the sweeper deletes unconfirmed waitlist rows 7 days after their last
 // confirmation email, and every row after 24 months.
 func TestPurgeRulesAppWaitlist(t *testing.T) {

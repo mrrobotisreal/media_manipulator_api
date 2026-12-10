@@ -59,6 +59,9 @@ const (
 	// accepted copilot message (ASSISTANT_PLAN_TURN_COST for "Plan my edit").
 	// Guide messages and editResult continuations are never charged.
 	MetricAssistantTurns = "assistant_turns"
+	// MetricConnectorCalls is the AI app connector allowance (MM208): one unit
+	// per tool call, keyed on the signed-in user; tiers.Limits.ConnectorCallsPerDay.
+	MetricConnectorCalls = "connector_calls"
 )
 
 // UsageCounter is one (subject, metric, day) row of the quota ledger.

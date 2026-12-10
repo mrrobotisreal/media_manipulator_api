@@ -15,6 +15,7 @@ How Aperture is organised: panels, the layer stack, history and export.
 Panels: presets (Presets), basic (Basic), detail (Detail), geometry (Geometry), masks (Masks), heal (Heal), redEye (Red-eye), curves (Curves), levels (Levels), hsl (Color (HSL)), colorBalance (Color balance), blackWhite (Black & white), channelMixer (Channel mixer), photoFilter (Photo filter), splitTone (Split toning), lut (LUT), effects (Effects), plus Layers and History.
 Blend modes for a layer: normal, luminosity, color. Layers can be reordered, hidden, duplicated, renamed and faded with opacity.
 Every change is one undo step (Mod+Z / Shift+Mod+Z). Hold \ to see the original. Exports are rendered from the original at full resolution on the server (JPG, PNG, WebP, AVIF, TIFF) and count as one everyday job; the preview is drawn in the browser with WebGL2.
+Opening Photoshop files: Photoshop files (PSD, PSB) open as one flattened picture. Layers, text and effects are merged as Photoshop last saved them. Signed-in users only (the server reads the picture Photoshop stored in the file; guests are asked to sign in, as for HEIC). A file saved without "Maximize Compatibility" is refused with: This Photoshop file was saved without a flattened preview. Open it in Photoshop, turn on Maximize Compatibility, save, and try again. For layers kept apart, send the user to Photoshop; Aperture has no PSD export.
 Tool pages that open the editor on a panel: aperture → basic; brighten-image → basic; adjust-image-contrast → basic; fix-photo-exposure → basic; adjust-image-hue → hsl; change-image-color → hsl; color-pop → hsl + color-pop-red; image-saturation → basic; photo-levels → levels; photo-curves → curves; white-balance-photo → basic; black-and-white-photo → blackWhite + bw-film; tint-photo → photoFilter; color-balance-photo → colorBalance; split-toning → splitTone; apply-lut-to-photo → lut; invert-image-colors → effects; posterize-image → effects; reduce-image-noise → detail; add-vignette → detail; sharpen-photo-online → detail; straighten-photo → geometry; fix-perspective-photo → geometry; remove-blemishes → heal; select-by-color → masks.
 ### Shortcuts
 - Mod+Z: Undo
@@ -40,7 +41,7 @@ Tool pages that open the editor on a panel: aperture → basic; brighten-image �
 
 ## Search keywords
 
-`panels`, `layers`, `layer stack`, `undo`, `redo`, `history`, `export`, `save`, `jpg`, `png`, `webp`, `avif`, `tiff`, `full resolution`, `before after`, `compare`, `shortcuts`, `batch`
+`panels`, `layers`, `layer stack`, `undo`, `redo`, `history`, `export`, `save`, `jpg`, `png`, `webp`, `avif`, `tiff`, `full resolution`, `before after`, `compare`, `shortcuts`, `batch`, `psd`, `psb`, `photoshop`, `maximize compatibility`, `flattened`
 
 ## Links
 
