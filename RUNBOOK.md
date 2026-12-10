@@ -330,6 +330,9 @@ Note: the earliest this rule deletes anything is 737 days after the oldest objec
 | `GPU_SCHED_MAX_JOBS_PER_GPU` | `1` | Per-GPU concurrent job cap. |
 | `GPU_SCHED_SAFETY_MARGIN_MIB` | `512` | Required-free padding on top of the VRAM estimate. |
 | `GPU_SCHED_AGING_MINUTES` | `10` | A standard waiter older than this is served ahead of Premium (0 disables). Background waiters never age. |
+| `TRANSCRIBE_SPEAKERS_ENABLED` | `false` | MM200 "Label speakers" on the two transcription tools. Off: the option is hidden (`GET /api/features` `speakers:false`) and `/upload` / `/video-upload/complete` refuse `speakers:true` with a 400 before any allowance is spent. Turn on only after the speakers venv and model below are installed **and** the Privacy Policy sentence about voice signatures is live. |
+| `TRANSCRIBE_SPEAKERS_BIN` | `/opt/creatv/whisper-ct2-speakers/bin/whisper-ctranslate2` | The speakers venv (§7.7.1). A speakers job uses this program and never falls back to `WHISPER_CT2_BIN` (that venv has no pyannote.audio). |
+| `TRANSCRIBE_SPEAKERS_HF_TOKEN` | unset | Optional read-only Hugging Face token. Passed to the speakers process as `HF_TOKEN` (environment only, never the command line). Used only when `WHISPER_ALLOW_HF_NETWORK=1` lets the program fetch a missing model; with the model in the cache, offline runs need no token. |
 
 ### 4.4 Ollama (analysis + caption translation)
 
@@ -2060,6 +2063,86 @@ and whether analysis was enqueued. The UI reads it via
 **`analysis.json` (same dir)** is written asynchronously by
 `AnalysisQueue`. Status fetched via `GET /api/analysis/:jobID` — returns
 404 until the analysis finishes.
+
+**Options (MM200).** `speakers: true` (with `speakerCount`: omitted /
+`"auto"` / `0` = automatic, or 2 to 8) labels speakers; `wordTimings: true`
+adds per-word timings to the JSON file (ignored for VTT, SRT and TXT, so
+they never pay for it). Output: VTT `<v Speaker 1>` on each cue; SRT and TXT
+`Speaker 1: ` at each change of speaker; JSON `speaker` on each segment and,
+with word timings, on each word. Names are `Speaker 1`, `Speaker 2` in order
+of first speech, in English in every file. `transcribe_result.json` carries
+`speaker` per segment and `speakerCount`. One `ai_ops` as before; length
+limits unchanged.
+
+#### 7.7.1 Speaker labels (MM200)
+
+A speakers job runs `TRANSCRIBE_SPEAKERS_BIN` with `--hf_token local-cache
+--speaker_num <0|2..8>` inside the same Whisper slot and GPU grant
+(scheduler Kind `whisper-ct2[speakers]`, Whisper's VRAM estimate + 1.5 GB).
+whisper-ctranslate2 (0.5.6 and later) runs pyannote.audio's
+`pyannote/speaker-diarization-community-1` first, frees it, then
+transcribes, and puts each line's speaker in its JSON. The placeholder
+`--hf_token` only switches the speaker pass on: pyannote ignores a value
+that does not start with `hf_`, and `HF_HUB_OFFLINE=1` makes it load from
+`$HF_HOME`. The API also sets `PYANNOTE_METRICS_ENABLED=false` (pyannote 4
+otherwise sends usage metrics, file duration and speaker count, to
+`otel.pyannote.ai`) and `CUDA_VISIBLE_DEVICES=<scheduler card>` with
+`--device_index 0`, because pyannote always uses the first visible card.
+
+**Never on a rented GPU.** `whisper-ct2[speakers]` is a Never row in
+`internal/burst/profiles.go`: the `audio` image has no pyannote.audio or
+speaker model. Promote it only after the image's path list
+(`internal/burst/manifest/families/audio.paths`) carries the speakers venv
+and the model cache.
+
+**Install (once, on the server; read 2026-12-10).** whisper-ctranslate2
+0.5.9 (MIT; README "Diarization") and pyannote.audio 4.0.4 (MIT, the version
+its own end-to-end tests pin) in a separate venv, so the main Whisper venv,
+captions, summaries and the burst image are untouched:
+
+```bash
+sudo python3 -m venv /opt/creatv/whisper-ct2-speakers
+sudo /opt/creatv/whisper-ct2-speakers/bin/pip install --upgrade pip
+sudo /opt/creatv/whisper-ct2-speakers/bin/pip install "whisper-ctranslate2==0.5.9" "pyannote.audio==4.0.4"
+# torch for this host's CUDA 12.8 (Blackwell) if pip chose another build:
+sudo /opt/creatv/whisper-ct2-speakers/bin/pip install --force-reinstall torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+/opt/creatv/whisper-ct2-speakers/bin/whisper-ctranslate2 --version   # 0.5.9
+```
+
+The model is gated: sign in on
+<https://huggingface.co/pyannote/speaker-diarization-community-1>, accept
+its conditions (it shares your contact details with pyannote and may send
+occasional email; the model itself is CC-BY-4.0, commercial use allowed with
+attribution, which `/licenses` carries), make a **read-only** token at
+<https://hf.co/settings/tokens>, then download it into the shared cache as
+the API's user (the token is typed at the prompt, never in a file you
+commit or a chat):
+
+```bash
+sudo -u <api-user> env HF_HOME=/var/lib/creatv/hf \
+  /opt/creatv/whisper-ct2-speakers/bin/hf auth login     # paste the token
+sudo -u <api-user> env HF_HOME=/var/lib/creatv/hf \
+  /opt/creatv/whisper-ct2-speakers/bin/hf download pyannote/speaker-diarization-community-1
+```
+
+Check it runs offline exactly as the API will (any two-voice WAV):
+
+```bash
+sudo -u <api-user> env HF_HOME=/var/lib/creatv/hf HF_HUB_OFFLINE=1 PYANNOTE_METRICS_ENABLED=false CUDA_VISIBLE_DEVICES=0 \
+  /opt/creatv/whisper-ct2-speakers/bin/whisper-ctranslate2 two-voices.wav --model medium --device cuda --device_index 0 \
+  --compute_type float16 --hf_token local-cache --speaker_num 0 --output_format json --output_dir /tmp/spk
+grep -o '"speaker": *"[^"]*"' /tmp/spk/two-voices.json | sort | uniq -c
+```
+
+Then set `TRANSCRIBE_SPEAKERS_ENABLED=true` (only once the Privacy Policy
+sentence is merged and deployed) and restart.
+
+| Symptom | Cause | Recovery |
+| --- | --- | --- |
+| `speaker labels are switched on but TRANSCRIBE_SPEAKERS_BIN ... is not an executable file` | Switch on, venv missing | Install the venv above or set `TRANSCRIBE_SPEAKERS_ENABLED=false`. |
+| `whisper-ctranslate2 failed ... speakers=on` with `Could not download config.yaml ... gated` | Model not in `$HF_HOME/hub` (offline run cannot fetch it) | Run the `hf download` step as the API's user. |
+| `Unable to import pyannote.audio` / `torchcodec` warnings | Wrong venv or a torch build that does not match the host CUDA | Reinstall torch from the cu128 index in the speakers venv. |
+| Every line is `Speaker 1` | One voice, or voices too alike for automatic | Ask for the exact "Number of speakers". |
 
 **Failure modes:** see [§10 Common incidents](#10-common-incidents-and-recovery)
 for the famous HF_HOME, GPU OOM, and binary-resolution issues. The other

@@ -14,7 +14,9 @@ import (
 //
 // It reports only switches that already change what any visitor sees: whether
 // /api/reviews/* (REVIEWS_ENABLED) and /api/feedback/* (FEEDBACK_ENABLED) are
-// mounted. No auth, no session, no personal data: the same answer for
+// mounted, and (MM200, "speakers") whether transcription accepts speaker
+// labels (TRANSCRIBE_SPEAKERS_ENABLED), so the option shows only when /upload
+// would run it. No auth, no session, no personal data: the same answer for
 // everyone, never quota-charged and outside every route bucket (the global
 // per-IP guard still applies).
 
@@ -25,6 +27,9 @@ const featuresCacheControl = "public, max-age=300"
 type Features struct {
 	Reviews  bool `json:"reviews"`
 	Feedback bool `json:"feedback"`
+	// Speakers is TRANSCRIBE_SPEAKERS_ENABLED (MM200): transcription accepts
+	// speakers: true.
+	Speakers bool `json:"speakers"`
 }
 
 // FeaturesHandler serves GET /api/features. The switches are read once, at
