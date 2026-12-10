@@ -12,7 +12,7 @@ The open-source code Media Manipulator runs in your browser or writes into your 
 
 ## Details
 
-Media Manipulator uses these open-source libraries in your browser. Some of their code is also written into files you export. Each is used under its own licence, shown below with its copyright notice and a link to its source.
+Media Manipulator uses these open-source libraries in your browser and, where an entry says so, an openly licensed AI model on its own server. Some of the libraries' code is also written into files you export. Each is used under its own licence, shown below with its copyright notice and a link to its source.
 Library descriptions are written in English.
 
 ## Search keywords
