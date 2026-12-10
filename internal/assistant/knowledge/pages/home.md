@@ -13,6 +13,33 @@ Convert, edit, compress, transcribe and inspect image, video and audio files onl
 ## Details
 
 Convert, compress, edit, transcribe, summarize, inspect metadata, and clean up image, video, and audio files directly from your browser.
+How it works
+Three steps, no account
+Choose a file
+Drop in an image, video, or audio file, or pick one from your device. Nothing is uploaded until you start the conversion.
+Set your options
+Choose an output format and adjust quality, dimensions, or trim points. Sensible defaults are preselected for every tool.
+Download the result
+Conversion runs on our own servers rather than in your browser, so large files work. Files are kept 24 hours for guests; with a free account you choose 24 hours to 2 years.
+More detail in <linkHow>how it works</linkHow>, or browse <linkTools>all tools</linkTools>.
+Popular conversions
+Jump straight to a tool
+What you can do here
+Tools for every kind of media file
+Video. <compressVideo>Compress a video</compressVideo> for email or the web, <trimVideo>trim it</trimVideo> to the part you need with a fast cut that keeps the original quality, <videoGif>turn a short clip into an animated GIF</videoGif>, or <hls>package it as HLS</hls> for adaptive streaming. Large uploads go straight to our storage, so long recordings work too.
+Images and PDFs. <removeExif>Remove EXIF metadata</removeExif> such as GPS location before you share a photo, <compressImage>compress an image</compressImage> for a faster page, <resizeImage>resize it</resizeImage> to exact pixel dimensions, and convert images to PDF or <pdfToJpg>PDF pages to JPG</pdfToJpg>.
+Audio and speech. <extractAudio>Extract the audio track</extractAudio> from a video as MP3, WAV, M4A, FLAC or OGG, and <transcribe>transcribe what is said</transcribe> into searchable text or captions. Transcription runs Whisper on our own GPU server.
+AI tools. <removeBg>Remove the background</removeBg> from a photo, restore and upscale an old picture, <videoRestore>compare video restoration models</videoRestore> side by side on a short clip, or <docScan>turn scanned pages into a searchable PDF</docScan>. Every model runs on servers we operate.
+Editors. When one conversion is not enough, <darkroom>Darkroom</darkroom> is a multi-track video editor and <motion>Motion</motion> animates SVG artwork on a keyframe timeline, and <aperture>Aperture</aperture> edits photos with adjustment layers and masks. All three run in your browser, and signing in keeps your projects with your account.
+What we don't do
+The things we leave out on purpose
+No third-party AI. Your files are never sent to an outside AI provider. Transcription, background removal, upscaling and every other AI tool run on our own GPU server.
+No watermarks on your files. Converted images, videos, audio and documents come back without a logo or a mark. The one exception is synthetic speech from the voice tools, which carries an inaudible marker that identifies it as AI-generated.
+No account needed for most tools. Conversion, compression, trimming and metadata removal work without signing up. A free account adds a larger daily allowance, saved projects and control over how long your files are kept.
+No files kept longer than you choose. Files are kept 24 hours for guests; with a free account you choose 24 hours to 2 years, and you can delete any file sooner from your account.
+Who makes this
+Built by one engineer, operated by CreaTV Ltd.
+Media Manipulator is designed, built and run by Mitchell Wintrow, a senior software engineer in Colorado, and operated by CreaTV Ltd. Read <linkAbout>more about the project and its founder</linkAbout>, or <linkContact>get in touch</linkContact> with a question or a bug report.
 
 ## Search keywords
 

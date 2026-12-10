@@ -459,6 +459,10 @@
   "name": "Posterizar",
   "path": "/pt-br/tools/posterize-image"
  },
+ "tools/recorder": {
+  "name": "Gravador de tela, câmera e áudio",
+  "path": "/pt-br/tools/recorder"
+ },
  "tools/redact-text-in-image": {
   "name": "Ocultar texto em imagem",
   "path": "/pt-br/tools/redact-text-in-image"

@@ -459,6 +459,10 @@
   "name": "Posterize",
   "path": "/tools/posterize-image"
  },
+ "tools/recorder": {
+  "name": "Screen, Camera and Audio Recorder",
+  "path": "/tools/recorder"
+ },
  "tools/redact-text-in-image": {
   "name": "Redact Text in Image",
   "path": "/tools/redact-text-in-image"

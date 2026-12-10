@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -227,6 +229,12 @@ func (h *ConversionHandler) UploadFile(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 		return
 	}
+	// MM200: speaker labels while the switch is off, or a speaker count
+	// outside automatic/2-8, is refused before any allowance is spent.
+	if msg := invalidTranscribeSpeakers(options, h.cfg); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
 
 	// MM18: refuse an explicit over-cap output height before anything is saved.
 	if refuseOutputHeight(c, requestedOutputHeight(options)) {
@@ -290,10 +298,17 @@ func (h *ConversionHandler) UploadFile(c *gin.Context) {
 	h.writeOriginalMetadata(ctx, job.ID, uploadPath, fileType, fileHeader.Filename, mimeType, jobOutputDir)
 
 	// Duration and resolution caps.
-	if rejection := rejectOverLimit(ctx, c, h.cfg, fileType, uploadPath); rejection != nil {
+	report := probeUpload(ctx, h.cfg, fileType, uploadPath)
+	if rejection := overLimit(c, h.cfg, report); rejection != nil {
 		_ = h.jobManager.UpdateJobError(job.ID, rejection.UserMessage)
 		_ = os.RemoveAll(jobUploadDir)
 		c.JSON(rejection.HTTPStatus, gin.H{"error": rejection.UserMessage, "reason": rejection.Reason})
+		return
+	}
+	// MM185: a compress-to-a-target-size job is checked before encoding.
+	if msg := refuseTarget(c, fileType, options, report); msg != "" {
+		_ = h.jobManager.UpdateJobError(job.ID, msg)
+		_ = os.RemoveAll(jobUploadDir)
 		return
 	}
 
@@ -648,9 +663,7 @@ func (h *ConversionHandler) processTranscription(job *models.ConversionJob, inpu
 		_ = h.jobManager.UpdateJobError(job.ID, "Transcription only supports video or audio files")
 		return
 	}
-	format, _ := job.Options["format"].(string)
-	language, _ := job.Options["language"].(string)
-	opts := services.TranscribeOptions{Format: format, Language: language}
+	opts := transcribeOptionsFromJob(job.Options)
 	outputPath := h.outputPath(job, outputDir)
 
 	ctx, cancel := context.WithTimeout(context.Background(), h.cfg.CommandTimeout)
@@ -922,6 +935,81 @@ func aiImageExtension(job *models.ConversionJob) string {
 		return ".png"
 	}
 	return ""
+}
+
+// transcribeOptionsFromJob reads a transcription job's options (format,
+// language and, MM200, speakers, speakerCount and wordTimings). The service
+// runs the speaker pass only while TRANSCRIBE_SPEAKERS_ENABLED is on.
+func transcribeOptionsFromJob(options map[string]interface{}) services.TranscribeOptions {
+	format, _ := options["format"].(string)
+	language, _ := options["language"].(string)
+	speakers, _ := options["speakers"].(bool)
+	words, _ := options["wordTimings"].(bool)
+	count, _ := speakerCountOption(options["speakerCount"])
+	return services.TranscribeOptions{Format: format, Language: language, Speakers: speakers, SpeakerCount: count, WordTimestamps: words}
+}
+
+// speakerCountOption reads "Number of speakers": absent, null, 0 or "auto"
+// is automatic (0); otherwise a whole number (a JSON number, or a string
+// from a hand-typed link). ok is false for anything else.
+func speakerCountOption(raw interface{}) (int, bool) {
+	switch v := raw.(type) {
+	case nil:
+		return 0, true
+	case float64:
+		if v != math.Trunc(v) {
+			return 0, false
+		}
+		return int(v), true
+	case string:
+		t := strings.TrimSpace(strings.ToLower(v))
+		if t == "" || t == "auto" {
+			return 0, true
+		}
+		n, err := strconv.Atoi(t)
+		return n, err == nil
+	}
+	return 0, false
+}
+
+// invalidTranscribeSpeakers is the 400 message for a transcription asking for
+// speaker labels while TRANSCRIBE_SPEAKERS_ENABLED is off, or with a speaker
+// count other than automatic or 2 to 8 (MM200); "" when the job can run.
+// A "speakers" or "wordTimings" value that is not a boolean is refused too,
+// so a typo cannot silently run a different job from the one asked for.
+func invalidTranscribeSpeakers(options map[string]interface{}, cfg *config.Config) string {
+	if !strings.EqualFold(strings.TrimSpace(stringOption(options, "mode")), "transcribe") {
+		return ""
+	}
+	if raw, ok := options["wordTimings"]; ok && raw != nil {
+		if _, isBool := raw.(bool); !isBool {
+			return "wordTimings must be true or false"
+		}
+	}
+	raw, present := options["speakers"]
+	if !present || raw == nil {
+		return ""
+	}
+	on, isBool := raw.(bool)
+	if !isBool {
+		return "speakers must be true or false"
+	}
+	if !on {
+		return ""
+	}
+	if cfg == nil || !cfg.TranscribeSpeakersEnabled {
+		return "speaker labels are not available yet"
+	}
+	n, ok := speakerCountOption(options["speakerCount"])
+	if !ok || !services.ValidTranscribeSpeakerCount(n) {
+		return fmt.Sprintf("speakerCount must be auto or %d to %d", services.MinTranscribeSpeakers, services.MaxTranscribeSpeakers)
+	}
+	return ""
+}
+
+func stringOption(options map[string]interface{}, key string) string {
+	v, _ := options[key].(string)
+	return v
 }
 
 // invalidCutoutFill is the 400 message for a remove_background upload whose

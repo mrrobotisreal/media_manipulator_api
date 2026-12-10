@@ -459,6 +459,10 @@
   "name": "色調分離",
   "path": "/zh-tw/tools/posterize-image"
  },
+ "tools/recorder": {
+  "name": "螢幕、攝影機與音訊錄製",
+  "path": "/zh-tw/tools/recorder"
+ },
  "tools/redact-text-in-image": {
   "name": "遮蓋圖片中的文字",
   "path": "/zh-tw/tools/redact-text-in-image"

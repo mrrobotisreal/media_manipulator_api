@@ -227,6 +227,9 @@ func (layerList) clean(v any, present bool, path string, c *ctx) (any, bool, *Va
 	if err := uniqueIDs(out, path, c); err != nil {
 		return nil, false, err
 	}
+	if err := checkContentCount(out, path, c); err != nil {
+		return nil, false, err
+	}
 	return out, false, nil
 }
 
@@ -236,6 +239,9 @@ func (layerNode) clean(v any, _ bool, path string, c *ctx) (any, bool, *Validati
 	m, ok := v.(map[string]any)
 	if !ok {
 		return nil, false, typeErr(path, "object")
+	}
+	if _, content := m["kind"]; content {
+		return cleanContentLayer(m, path, c) // MM221 (content.go)
 	}
 	t, _ := m["type"].(string)
 	params, known := layerParams[t]

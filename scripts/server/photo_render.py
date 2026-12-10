@@ -15,6 +15,14 @@ Stage order (design 6.3): geometry (flip/rotate -> perspective -> crop, fill) ->
 order (each lerp(in, adjust(in), mask*opacity), blend normal|luminosity|color) -> downscale
 to --max-megapixels -> 16-bit PNG out (alpha kept). Float64 for images up to 4 MP (exact
 parity with the JS reference), float32 above (memory).
+
+MM221 content layers (docs/design/APERTURE_CONTENT_LAYERS.md 5.3, 6.2, 10.2): a layer with
+`kind: "text"` carries glyph OUTLINES the browser shaped once (`shaped`); this script never
+shapes, never opens a font and never sees the text. It fills those paths with skia-python
+(the photo venv; imported only when a doc has a text layer) into a box-sized raster
+(background, shadow, outline, fill), then composites it onto the image so far with the
+content blend modes (normal|multiply|screen|overlay), opacity and the layer's mask. A port
+of media-manipulator-ui/lib/photo/text/raster.ts, function for function.
 """
 import argparse
 import base64
@@ -792,6 +800,282 @@ def mask_value(mask, src, mctx):
 
 
 # --------------------------------------------------------------------------------------
+# Content layers (MM221): text as stored glyph outlines, filled with Skia
+# --------------------------------------------------------------------------------------
+
+_skia = None
+
+
+def skia_module():
+    """skia-python (pip skia-python==144.1 in the photo venv). Imported lazily: a doc with no
+    text layer never needs it."""
+    global _skia
+    if _skia is None:
+        import skia  # noqa: WPS433 (lazy on purpose)
+        _skia = skia
+    return _skia
+
+
+_PATH_ARITY = {"M": 2, "L": 2, "Q": 4, "C": 6, "Z": 0}
+
+
+def parse_glyph_path(d):
+    """'M1,2L3,4Q..Z' -> [(op, [numbers])]; the grammar is checked by the Go sanitizer."""
+    out = []
+    i, n = 0, len(d)
+    while i < n:
+        op = d[i]
+        if op not in _PATH_ARITY:
+            raise ValueError("bad path op %r" % op)
+        j = i + 1
+        while j < n and d[j] not in _PATH_ARITY:
+            j += 1
+        body = d[i + 1:j]
+        vals = [float(x) for x in body.replace(",", " ").split()] if body else []
+        if len(vals) != _PATH_ARITY[op]:
+            raise ValueError("bad path arguments for %s" % op)
+        out.append((op, vals))
+        i = j
+    return out
+
+
+def _affine_compose(p, q):
+    return (p[0] * q[0] + p[2] * q[1], p[1] * q[0] + p[3] * q[1], p[0] * q[2] + p[2] * q[3],
+            p[1] * q[2] + p[3] * q[3], p[0] * q[4] + p[2] * q[5] + p[4], p[1] * q[4] + p[3] * q[5] + p[5])
+
+
+def _affine_apply(m, x, y):
+    return m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]
+
+
+KAPPA = 0.5523
+
+
+def round_rect_cmds(x, y, w, h, r):
+    rr = max(0.0, min(r, w / 2, h / 2))
+    if rr <= 0:
+        return [("M", [x, y]), ("L", [x + w, y]), ("L", [x + w, y + h]), ("L", [x, y + h]), ("Z", [])]
+    k = rr * KAPPA
+    return [
+        ("M", [x + rr, y]), ("L", [x + w - rr, y]),
+        ("C", [x + w - rr + k, y, x + w, y + rr - k, x + w, y + rr]), ("L", [x + w, y + h - rr]),
+        ("C", [x + w, y + h - rr + k, x + w - rr + k, y + h, x + w - rr, y + h]), ("L", [x + rr, y + h]),
+        ("C", [x + rr - k, y + h, x, y + h - rr + k, x, y + h - rr]), ("L", [x, y + rr]),
+        ("C", [x, y + rr - k, x + rr - k, y, x + rr, y]), ("Z", []),
+    ]
+
+
+def text_draw_list(layer, W, H, path_cache):
+    """raster.ts layerDrawList: [(cmds, affine)] for glyphs and background boxes, the outline
+    half-width (px), the shadow (dx, dy, sigma in px). None when the layer has no outlines."""
+    sh = layer.get("shaped")
+    if not sh:
+        return None
+    box = layer["box"]
+    c, s = snapped_trig(box["rotate"])
+    B = (c, s, -s, c, box["x"] * W, box["y"] * H)
+    anc = sh.get("anchor") or {"x": 0, "y": 0}
+    ax, ay = anc["x"] * box["w"] * W / 2, anc["y"] * box["h"] * H / 2
+    glyphs = []
+    for run in sh["runs"]:
+        font = sh["fonts"][run["font"]]
+        sc = run["size"] * H / font["upem"]
+        for key, dx, dy in run["items"]:
+            d = sh["glyphs"].get(key)
+            if not d:
+                continue
+            cmds = path_cache.get(d)
+            if cmds is None:
+                cmds = parse_glyph_path(d)
+                path_cache[d] = cmds
+            if not cmds:
+                continue
+            X = ax + (run["x0"] + dx) * H
+            Y = ay + (run["y0"] + dy) * H
+            glyphs.append((cmds, _affine_compose(B, (sc, 0, 0, -sc, X, Y))))
+    p = layer["params"]
+    bg = []
+    if p.get("background") and p["background"]["alpha"] > 0:
+        mb = _affine_compose(B, (H, 0, 0, H, ax, ay))
+        for x, y, w, h, r in sh.get("bg", []):
+            bg.append((round_rect_cmds(x, y, w, h, r), mb))
+    o = p.get("outline")
+    stroke_r = o["width"] * H if o and o["alpha"] > 0 and o["width"] > 0 else 0.0
+    shd = p.get("shadow")
+    shadow = (shd["dx"] * H, shd["dy"] * H, shd["blur"] * H / 2) if shd and shd["alpha"] > 0 else None
+    return glyphs, bg, stroke_r, shadow
+
+
+def text_region(glyphs, bg, stroke_r, shadow, W, H):
+    """raster.ts layerRegion: the integer pixel box the layer can touch, clipped to the image."""
+    x0 = y0 = math.inf
+    x1 = y1 = -math.inf
+
+    def grow(items, pad, ox=0.0, oy=0.0):
+        nonlocal x0, y0, x1, y1
+        for cmds, m in items:
+            for _op, v in cmds:
+                for k in range(0, len(v), 2):
+                    x, y = _affine_apply(m, v[k], v[k + 1])
+                    x0, y0 = min(x0, x + ox - pad), min(y0, y + oy - pad)
+                    x1, y1 = max(x1, x + ox + pad), max(y1, y + oy + pad)
+
+    grow(bg, 1)
+    gp = stroke_r + 1
+    grow(glyphs, gp)
+    if shadow:
+        grow(glyphs, gp + math.ceil(3 * shadow[2]) + 1, shadow[0], shadow[1])
+    if x0 == math.inf:
+        return None
+    rx0, ry0 = max(0, int(math.floor(x0))), max(0, int(math.floor(y0)))
+    rx1, ry1 = min(W, int(math.ceil(x1))), min(H, int(math.ceil(y1)))
+    if rx1 <= rx0 or ry1 <= ry0:
+        return None
+    return rx0, ry0, rx1 - rx0, ry1 - ry0
+
+
+def _skia_path(items, rx, ry, ox=0.0, oy=0.0):
+    sk = skia_module()
+    path = sk.Path()
+    path.setFillType(sk.PathFillType.kWinding)
+    for cmds, m in items:
+        mm = (m[0], m[1], m[2], m[3], m[4] + ox - rx, m[5] + oy - ry)
+        for op, v in cmds:
+            if op == "M":
+                path.moveTo(*_affine_apply(mm, v[0], v[1]))
+            elif op == "L":
+                path.lineTo(*_affine_apply(mm, v[0], v[1]))
+            elif op == "Q":
+                path.quadTo(*_affine_apply(mm, v[0], v[1]), *_affine_apply(mm, v[2], v[3]))
+            elif op == "C":
+                path.cubicTo(*_affine_apply(mm, v[0], v[1]), *_affine_apply(mm, v[2], v[3]), *_affine_apply(mm, v[4], v[5]))
+            else:
+                path.close()
+    return path
+
+
+# Skia's raster anti-aliasing supersamples 4 sub-scanlines per pixel (an edge pixel is off the exact
+# area by up to ~30/255). The TypeScript reference fills by exact area, so the server draws each
+# plane at COVERAGE_SCALE x and box-averages it down: 64 samples of 4x4 each, within a few levels
+# of the exact area. Drawn in horizontal strips so one supersampled tile stays small.
+COVERAGE_SCALE = 8
+COVERAGE_TILE_PX = 1 << 22  # supersampled pixels per strip (4 MB of A8)
+
+
+def _coverage(path, w, h, stroke_r=0.0):
+    """Anti-aliased coverage (0..1, float64 (h, w)) of a path in a w x h region: fill, or a round-join stroke of half width r."""
+    sk = skia_module()
+    S = COVERAGE_SCALE
+    paint = sk.Paint(AntiAlias=True, Color=sk.ColorWHITE)
+    if stroke_r > 0:
+        paint.setStyle(sk.Paint.kStroke_Style)
+        paint.setStrokeWidth(2 * stroke_r)
+        paint.setStrokeJoin(sk.Paint.kRound_Join)
+        paint.setStrokeCap(sk.Paint.kRound_Cap)
+    out = np.zeros((h, w), dtype=np.float64)
+    strip = max(1, min(h, COVERAGE_TILE_PX // max(1, w * S * S)))
+    surf = sk.Surface.MakeRaster(sk.ImageInfo.MakeA8(w * S, strip * S))
+    for y0 in range(0, h, strip):
+        rows = min(strip, h - y0)
+        canvas = surf.getCanvas()
+        canvas.clear(sk.ColorTRANSPARENT)
+        canvas.save()
+        canvas.scale(S, S)
+        canvas.translate(0, -y0)
+        canvas.drawPath(path, paint)
+        canvas.restore()
+        hi = surf.makeImageSnapshot().toarray()[: rows * S]
+        out[y0:y0 + rows] = hi.reshape(rows, S, w, S).mean(axis=(1, 3), dtype=np.float64) / 255.0
+    return out
+
+
+def rasterize_text_layer(layer, W, H, path_cache):
+    """raster.ts rasterizeTextLayer: (x0, y0, premultiplied RGBA float (h, w, 4)) or None."""
+    dl = text_draw_list(layer, W, H, path_cache)
+    if dl is None:
+        return None
+    glyphs, bg, stroke_r, shadow = dl
+    reg = text_region(glyphs, bg, stroke_r, shadow, W, H)
+    if reg is None:
+        return None
+    x0, y0, w, h = reg
+    gpath = _skia_path(glyphs, x0, y0)
+    fill = _coverage(gpath, w, h)
+    stroke = _coverage(gpath, w, h, stroke_r) if stroke_r > 0 else None
+    bgc = _coverage(_skia_path(bg, x0, y0), w, h) if bg else None
+    shadow_c = None
+    if shadow:
+        spath = _skia_path(glyphs, x0, y0, shadow[0], shadow[1])
+        base = _coverage(spath, w, h)
+        if stroke_r > 0:
+            base = np.maximum(base, _coverage(spath, w, h, stroke_r))
+        shadow_c = gauss(base, shadow[2]) if shadow[2] >= 1e-3 else base
+    p = layer["params"]
+    rgba = np.zeros((h, w, 4), dtype=np.float64)
+
+    def over(plane, color, alpha):
+        if plane is None:
+            return
+        a = (alpha * plane)[..., None]
+        col = np.array(list(hex_to_rgb(color)) + [1.0])
+        rgba[...] = col * a + rgba * (1 - a)
+
+    if p.get("background"):
+        over(bgc, p["background"]["color"], p["background"]["alpha"])
+    if p.get("shadow"):
+        over(shadow_c, p["shadow"]["color"], p["shadow"]["alpha"])
+    if p.get("outline"):
+        over(stroke, p["outline"]["color"], p["outline"]["alpha"])
+    over(fill, p["fill"]["color"], p["fill"]["alpha"])
+    return x0, y0, rgba
+
+
+def content_blend(mode, cb, cs):
+    if mode == "multiply":
+        return cb * cs
+    if mode == "screen":
+        return cb + cs - cb * cs
+    if mode == "overlay":
+        return np.where(cb <= 0.5, 2 * cb * cs, 1 - 2 * (1 - cb) * (1 - cs))
+    return cs
+
+
+def composite_content(c, alpha, layer, mval, path_cache):
+    """raster.ts compositeContentPixel over the layer's region: W3C blend where the backdrop is
+    opaque, the source colour where it is not, then source-over; k = opacity x mask."""
+    H, W = c.shape[:2]
+    ras = rasterize_text_layer(layer, W, H, path_cache)
+    if ras is None:
+        return c, alpha
+    x0, y0, rgba = ras
+    h, w = rgba.shape[:2]
+    sl = (slice(y0, y0 + h), slice(x0, x0 + w))
+    k = np.full((h, w), float(layer.get("opacity", 1.0)))
+    if mval is not None:
+        k = clamp01(k * mval[sl])
+    pa = rgba[..., 3]
+    a = pa * k
+    safe = np.where(pa > 0, pa, 1.0)
+    src = rgba[..., :3] / safe[..., None]
+    A = alpha[sl].astype(np.float64) if alpha is not None else np.ones((h, w))
+    out_a = a + A * (1 - a)
+    cb = c[sl].astype(np.float64)
+    blended = (1 - A)[..., None] * src + A[..., None] * content_blend(layer.get("blend", "normal"), cb, src)
+    den = np.where(out_a > 0, out_a, 1.0)[..., None]
+    mixed = (a[..., None] * blended + (A * (1 - a))[..., None] * cb) / den
+    draw = (a > 0) & (pa > 0)
+    c = c.copy()
+    c[sl] = np.where(draw[..., None], mixed, cb).astype(c.dtype)
+    if alpha is not None or np.any(out_a[draw] < 1):
+        if alpha is None:
+            alpha = np.ones((H, W), dtype=c.dtype)
+        else:
+            alpha = alpha.copy()
+        alpha[sl] = np.where(draw, out_a, A).astype(alpha.dtype)
+    return c, alpha
+
+
+# --------------------------------------------------------------------------------------
 # Layer stack
 # --------------------------------------------------------------------------------------
 
@@ -848,13 +1132,29 @@ def resolve_mask(layer, doc):
     return m
 
 
-def run_layers(doc, c, mctx):
+def run_layers(doc, c, mctx, alpha=None):
+    """Returns (rgb, alpha). Content layers (MM221) composite in stack order and may change
+    the alpha (text drawn over transparent pixels)."""
     src = c  # masks read the geometry-corrected SOURCE, never an earlier layer's output
     layers = [l for l in doc["layers"] if l.get("enabled", True) and l.get("opacity", 1) > 0]
     n = max(1, len(layers))
     cache_by_id = {}
     raster = {}  # one raster per distinct mask object, shared by layers (named masks)
+    path_cache = {}
     for i, layer in enumerate(layers):
+        if "kind" in layer:
+            mask = resolve_mask(layer, doc)
+            mval = None
+            if mask:
+                key = layer["mask"]["ref"] if "ref" in layer["mask"] and "components" not in layer["mask"] else id(mask)
+                if key not in raster:
+                    raster[key] = mask_value(mask, src, mctx)
+                mval = raster[key]
+            if layer["kind"] == "text":
+                c, alpha = composite_content(c, alpha, layer, mval, path_cache)
+            c = np.ascontiguousarray(c)
+            progress(0.2 + 0.7 * (i + 1) / n)
+            continue
         cache = cache_by_id.setdefault(layer["id"], {})
         mask = resolve_mask(layer, doc)
         mval = None
@@ -873,7 +1173,7 @@ def run_layers(doc, c, mctx):
             c = c + (adjusted - c) * a
         c = np.ascontiguousarray(c)
         progress(0.2 + 0.7 * (i + 1) / n)
-    return c
+    return c, alpha
 
 
 # --------------------------------------------------------------------------------------
@@ -1027,8 +1327,8 @@ def render(doc, rgb, alpha, masks_dir, max_mp=0):
         img = apply_geometry(img, doc["geometry"])
     progress(0.2)
     mctx = MaskCtx(masks_dir)
-    out_rgb = run_layers(doc, img.rgb, mctx)
-    out = downscale(Img(out_rgb, img.alpha), max_mp)
+    out_rgb, out_alpha = run_layers(doc, img.rgb, mctx, img.alpha)
+    out = downscale(Img(out_rgb, out_alpha), max_mp)
     progress(0.95)
     return out
 
@@ -1074,7 +1374,7 @@ def tolerance(doc, manifest_border=None):
     """(mean, p99, max, border) for a doc, the loosest of its categories (design 3.3).
     The golden manifest's borderPx (UI-generated) wins over the built-in 2 px for geometry."""
     mean, p99, mx, border = 1.0, 2.0, 4.0, 0
-    types = {l["type"] for l in doc["layers"]}
+    types = {l["type"] for l in doc["layers"] if "type" in l}
     if not geometry_is_identity(doc["geometry"]):
         mx, border = max(mx, 2.0), 2
     if manifest_border is not None:
@@ -1086,6 +1386,32 @@ def tolerance(doc, manifest_border=None):
     if types == {"grain"}:
         mean, p99, mx = 0.0, 0.0, 0.0
     return mean, p99, mx, border
+
+
+# MM221 tolerance class `text` (design 6.5): glyph edges are anti-aliased by two different path
+# fillers (the TypeScript reference and Skia); positions are identical by construction. Measured
+# over the content layers' bounds, alpha included.
+TEXT_TOLERANCE = (0.5, 8.0, 64.0)
+
+
+def text_bounds_mask(doc, H, W):
+    """Union of every text layer's region (raster.ts layerRegion), or None when the doc has none."""
+    m = None
+    cache = {}
+    for layer in doc["layers"]:
+        if layer.get("kind") != "text" or not layer.get("enabled", True):
+            continue
+        dl = text_draw_list(layer, W, H, cache)
+        if dl is None:
+            continue
+        reg = text_region(*dl, W, H)
+        if reg is None:
+            continue
+        x0, y0, w, h = reg
+        if m is None:
+            m = np.zeros((H, W), dtype=bool)
+        m[y0:y0 + h, x0:x0 + w] = True
+    return m
 
 
 def selftest(goldens_dir):
@@ -1134,12 +1460,29 @@ def selftest(goldens_dir):
         mean_t, p99_t, max_t, border = tolerance(doc, entry["borderPx"] if entry else None)
         diff = np.abs(got_rgb.astype(np.int16) - gold_rgb.astype(np.int16))
         a_diff = np.abs(got_a.astype(np.int16) - gold_a.astype(np.int16))
-        if border:
-            diff = diff[border:-border, border:-border]
-            a_diff = a_diff[border:-border, border:-border]
-        mean, p99, mx = float(diff.mean()), float(np.percentile(diff, 99)), float(diff.max())
-        amax = float(a_diff.max()) if a_diff.size else 0.0
-        ok = mean <= mean_t and p99 <= p99_t and mx <= max_t and amax <= max(1.0, max_t if border else 1.0)
+        tb = text_bounds_mask(doc, *got_rgb.shape[:2])
+        if tb is not None:
+            # Outside every text layer's bounds the doc's own class applies; inside, class `text`,
+            # on the colour premultiplied by alpha (what is visible: a glyph edge over a transparent
+            # pixel has no colour to speak of) and on the alpha itself.
+            outside = diff[~tb]
+            pm = lambda rgb, a: rgb.astype(np.float64) * (a.astype(np.float64)[..., None] / 255.0)
+            pm_diff = np.rint(np.abs(pm(got_rgb, got_a) - pm(gold_rgb, gold_a)))
+            inside = np.concatenate([pm_diff[tb].ravel(), a_diff[tb].ravel()])
+            o_ok = outside.size == 0 or (float(outside.mean()) <= mean_t and float(np.percentile(outside, 99)) <= p99_t and float(outside.max()) <= max_t)
+            mean, p99, mx = float(inside.mean()), float(np.percentile(inside, 99)), float(inside.max())
+            amax = float(a_diff[~tb].max()) if (~tb).any() else 0.0
+            mean_t, p99_t, max_t = TEXT_TOLERANCE
+            ok = o_ok and mean <= mean_t and p99 <= p99_t and mx <= max_t and amax <= 1.0
+            if not o_ok:
+                print("     %-48s outside the text bounds exceeds the doc tolerance" % stem)
+        else:
+            if border:
+                diff = diff[border:-border, border:-border]
+                a_diff = a_diff[border:-border, border:-border]
+            mean, p99, mx = float(diff.mean()), float(np.percentile(diff, 99)), float(diff.max())
+            amax = float(a_diff.max()) if a_diff.size else 0.0
+            ok = mean <= mean_t and p99 <= p99_t and mx <= max_t and amax <= max(1.0, max_t if border else 1.0)
         if not ok:
             fails += 1
         print("%s %-48s mean %.3f p99 %.1f max %.0f alphaMax %.0f (tol mean %.1f p99 %.0f max %.0f)" % (

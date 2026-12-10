@@ -9,20 +9,21 @@
 
 ## Summary
 
-Shrink JPG, PNG, and WebP file sizes for faster websites, smaller uploads, and easier sharing. (Image tools)
+Shrink JPG, PNG, and WebP file sizes by quality, or to a size you set in KB, for faster websites and upload forms with a limit. (Image tools)
 
 ## Details
 
-Compressing an image means re-encoding it so the same picture takes fewer bytes. This page opens the image converter with the quality field already set to 80 and the output format matched to your upload, so a JPG stays a JPG and a WebP stays a WebP. On our server the job is one ImageMagick command: the file is auto-oriented from its EXIF rotation flag, then written out with -quality 80, or whatever number between 1 and 100 you type. For JPG and WebP that number is what decides the file size. For PNG it is ignored, because PNG is lossless, so the real lever for a PNG photo is switching the output to JPG or WebP.
+Compressing an image means re-encoding it so the same picture takes fewer bytes. This page opens the image converter with the quality field already set to 80 and the output format matched to your upload, so a JPG stays a JPG and a WebP stays a WebP. On our server the job is one ImageMagick command: the file is auto-oriented from its EXIF rotation flag, then written out with -quality 80, or whatever number between 1 and 100 you type. For JPG and WebP that number is what decides the file size. For PNG it is ignored, because PNG is lossless, so the real lever for a PNG photo is switching the output to JPG or WebP. When a form or a portal gives you a hard limit, type it in the target size field instead: for a JPG or WebP the server tries qualities until the file fits, and shrinks the pixel dimensions only if the lowest quality is still too big.
 ### What it does
 - Re-encodes JPG and WebP output at the quality you choose; the form starts at 80.
+- Compresses a JPG or WebP to a target size in KB instead: the server searches the quality from 92 down to 20, then steps the dimensions down if needed, in at most seven encodes, and never returns a file over the target.
 - Keeps the input format unless you change it; moving a PNG photo to WebP or JPG is where the large savings for PNG come from.
 - Can shrink the pixel dimensions in the same pass: a width or height typed into the resize fields is applied before the quality setting, so the two savings compound.
 - Copies the original EXIF, IPTC and XMP tags back onto the compressed file unless you set the metadata mode to strip.
 - Writes the result as converted.jpg, converted.webp or converted.png inside the job output folder, which is what the download link serves.
 ### How to use it
 1. Daily limits and file caps depend on the plan; quote them only from the live plan block.
-2. Pick a quality number: 80 is preset. 60 to 75 shrinks harder; 90 and above keeps nearly everything.
+2. Pick a quality number or a size: 80 is preset. 60 to 75 shrinks harder; or type a size in KB, or pick 50 KB, 100 KB, 200 KB or 1 MB.
 3. ImageMagick re-encodes: convert input -auto-orient -quality N output, followed by an exiftool pass that copies the tags across.
 4. Download the smaller file: The output is served from the job folder until its retention window ends.
 ### Supported formats
@@ -35,13 +36,15 @@ Compressing an image means re-encoding it so the same picture takes fewer bytes.
 - PNG output never receives a -quality argument, so lowering the number on a PNG-to-PNG job changes nothing. The converter does not run pngquant or any palette reduction; to make a PNG smaller you change its format.
 - In the default metadata mode the server runs exiftool -TagsFromFile <original> -all:all -unsafe on the result, so camera, lens, date and GPS tags survive compression. Choosing strip runs exiftool -all= on the output instead.
 - A resize, if you set one, happens before quality is applied. A width alone keeps the aspect ratio; width plus height forces that exact box even when the ratio differs.
+- A target size runs the same command several times at different settings: first quality 92, then quality 20; if 20 fits, a binary search between them finds the highest quality that fits, and if it does not, the dimensions are scaled down with -resize at quality 20 until a size fits. At most seven encodes are made, and the best one under the target (the largest dimensions, then the highest quality) is kept.
+- Target sizes are decimal: 100 KB is 100,000 bytes, which is also under the limit of a form that means 102,400. Only JPG and WebP take a target; PNG output is refused with a note to pick JPG or WebP, because a lossless PNG has no quality to trade.
 - Filters, a tint and a text overlay are available in the same form: a filter is applied right after the resize, and the tint and text overlay are added last, after the quality setting.
 ### When not to use it
 Do not use lossy compression on an image you still intend to edit heavily, on a PNG whose transparency you need to keep as PNG (switching to JPG flattens the alpha channel), or on screenshots of small text where a quality much below 85 makes letters smear. If the file is large only because of its pixel dimensions, the image resizer is the better first step; if your goal is privacy rather than size, the EXIF remover strips tags without touching the pixels. And a JPG that was already saved at quality 70 does not get much smaller at 80; each re-save adds loss without a matching gain.
 ### Use cases
 - Blog and product photos: Bring a 4 to 6 MB camera JPEG well under 1 MB before publishing.
 - Email attachments: Get a set of photos under a 20 or 25 MB mailbox limit.
-- Application portals: Meet a 2 MB headshot or document-photo limit without visible loss.
+- Application portals: Meet a 50 KB, 100 KB or 2 MB headshot or document-photo limit by typing it as the target size.
 - Working copies: Keep smaller copies for day-to-day use while the originals stay in your archive.
 ### FAQ
 Q: Is compressing an image here free?
@@ -54,14 +57,14 @@ Q: Does compression keep my EXIF and GPS data?
 A: By default, yes. After ImageMagick writes the file, exiftool copies every tag group from the original onto the result. Pick strip in the metadata section to remove them all instead, or use the dedicated EXIF remover.
 Q: Will the picture be resized as well?
 A: Not unless you type a width or a height. With both fields empty the pixel dimensions are unchanged and only the encoding changes.
-Q: Can I compress several images in one go?
-A: Each upload is one job with one output file. Run the tool once per image; every job counts as one operation against the daily allowance.
+Q: How do I compress an image to 100 KB or 50 KB?
+A: Type the size in the target size field, or pick the 50 KB, 100 KB, 200 KB or 1 MB chip, and keep the output as JPG or WebP. The server tries qualities first and then smaller dimensions, at most seven tries, and returns the best image at or under the size. A file that is already under it is stopped before upload. Each image is one job.
 Q: Is WebP always smaller than JPG at the same quality?
 A: Usually for photographs, but the quality scales of the two encoders are not identical, so compare the two outputs rather than assuming. Keep JPG when the file must open in software that predates WebP support.
 
 ## Search keywords
 
-`compress-image`, `Compress Image`, `compress image online`, `image compressor`, `reduce image file size`, `shrink image`, `compress JPG`, `compress photo online free`
+`compress-image`, `Compress Image`, `compress image online`, `image compressor`, `reduce image file size`, `shrink image`, `compress JPG`, `compress photo online free`, `compress image to 100kb`, `compress image to 50kb`, `compress jpeg to 200kb`
 
 ## Links
 

@@ -459,6 +459,10 @@
   "name": "تقليل المستويات اللونية",
   "path": "/ar/tools/posterize-image"
  },
+ "tools/recorder": {
+  "name": "مسجّل الشاشة والكاميرا والصوت",
+  "path": "/ar/tools/recorder"
+ },
  "tools/redact-text-in-image": {
   "name": "حجب النص في الصورة",
   "path": "/ar/tools/redact-text-in-image"

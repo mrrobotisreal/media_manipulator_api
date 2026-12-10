@@ -459,6 +459,10 @@
   "name": "Постеризація",
   "path": "/uk/tools/posterize-image"
  },
+ "tools/recorder": {
+  "name": "Запис екрана, камери та звуку",
+  "path": "/uk/tools/recorder"
+ },
  "tools/redact-text-in-image": {
   "name": "Приховування тексту на зображенні",
   "path": "/uk/tools/redact-text-in-image"

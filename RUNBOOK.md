@@ -330,6 +330,9 @@ Note: the earliest this rule deletes anything is 737 days after the oldest objec
 | `GPU_SCHED_MAX_JOBS_PER_GPU` | `1` | Per-GPU concurrent job cap. |
 | `GPU_SCHED_SAFETY_MARGIN_MIB` | `512` | Required-free padding on top of the VRAM estimate. |
 | `GPU_SCHED_AGING_MINUTES` | `10` | A standard waiter older than this is served ahead of Premium (0 disables). Background waiters never age. |
+| `TRANSCRIBE_SPEAKERS_ENABLED` | `false` | MM200 "Label speakers" on the two transcription tools. Off: the option is hidden (`GET /api/features` `speakers:false`) and `/upload` / `/video-upload/complete` refuse `speakers:true` with a 400 before any allowance is spent. Turn on only after the speakers venv and model below are installed **and** the Privacy Policy sentence about voice signatures is live. |
+| `TRANSCRIBE_SPEAKERS_BIN` | `/opt/creatv/whisper-ct2-speakers/bin/whisper-ctranslate2` | The speakers venv (§7.7.1). A speakers job uses this program and never falls back to `WHISPER_CT2_BIN` (that venv has no pyannote.audio). |
+| `TRANSCRIBE_SPEAKERS_HF_TOKEN` | unset | Optional read-only Hugging Face token. Passed to the speakers process as `HF_TOKEN` (environment only, never the command line). Used only when `WHISPER_ALLOW_HF_NETWORK=1` lets the program fetch a missing model; with the model in the cache, offline runs need no token. |
 
 ### 4.4 Ollama (analysis + caption translation)
 
@@ -1243,6 +1246,7 @@ Aperture (code name `photo`, ADR-0017) is the photo editor. MM95 ships the serve
 | `TIER_<ANON\|FREE\|PREMIUM\|PRO>_PHOTO_PROJECTS` | `0` / `5` / `50` / `-1` | Server project cap (`-1` unlimited; anonymous 0: anonymous visitors have no server projects, only one browser-local project). |
 | `TIER_<T>_PHOTO_MAX_MEGAPIXELS` | `12` / `12` / `120` / `120` | Export cap in megapixels (the UI offers 12 / 24 / 64 / 120 under the cap). Enforced by MM96's export: `min(requested, tier cap, PHOTO_MAX_MEGAPIXELS)` is passed to the renderer as `--max-megapixels`. |
 | `TIER_<T>_PHOTO_BATCH` | `0` / `3` / `10` / `25` | Photos per batch apply (MM99/MM96). |
+| `TIER_<ANON\|FREE\|PREMIUM\|PRO>_PHOTO_CONTENT_LAYERS` | `8` / `8` / `32` / `32` | MM221. Text layers per Aperture doc (Mitch, 2026-12-10). 32 is the sanitizer's hard ceiling (`photo.MaxContentLayers`); a higher value has no effect. Operator as Pro. Served as `photoContentLayers` in `/api/tiers` and `/api/photo/capabilities`; a save, export, batch or preset over it is 403 `photo_content_limit {limit, used, upgradePath}`. |
 | `TIER_<ANON\|FREE\|PREMIUM\|PRO>_PHOTO_PRESETS` | `0` / `10` / `100` / `-1` | MM103. Saved Aperture presets per account (`-1` unlimited; anonymous 0: guests keep presets in the browser). **PROPOSED numbers, not yet confirmed by Mitch.** Operator unlimited. Served as `photoPresets` in `/api/tiers` and `/api/photo/capabilities`. |
 | `RATE_LIMIT_PHOTO_PRESETS_PER_SESSION_PER_HOUR` / `_PER_IP_PER_HOUR` | `200` / `400` | MM103. Bucket `photo_presets`: `POST /api/photo/presets` and `POST /api/photo/presets/:id/thumbnail` only. |
 | `TIER_<ANON\|FREE\|PREMIUM\|PRO>_CAPTION_LOOKS` | `0` / `0` / `10` / `-1` | MM122 (decided Q10). Saved Darkroom caption looks per account (`-1` unlimited). Operator unlimited. Served as `captionLooksSaved` in `/api/tiers`; `limit` in `GET /api/studio/caption-looks`. Needs migration `20261106122_studio_caption_looks`. |
@@ -1257,6 +1261,8 @@ Operator derives from Pro with `photoProjects` unlimited. `/api/tiers` serves `p
 |---|---|---|
 | `server_photo_export_counted {format, tier, megapixels_bucket, batch}` | on when `ANALYTICS_INGEST_URL` + `ANALYTICS_SERVER_KEY` are set | Emitted once per accepted `POST /api/photo/projects/:id/export`, `POST /api/photo/export` and `POST /api/photo/batch` (a batch is ONE event, `batch:true`, bucket of its largest output). Needs the caller's `X-MM-Visitor-ID` + `X-MM-Session-ID`; the editor sends the visitor id only with analytics consent, so consent-less exports are skipped by the emitter as `skipped_no_identity` (the job and ledger rows stay the ground truth). Deploy the analytics service (with its MM101 migrations) BEFORE this API, or the name is stored `is_unknown`. |
 | 403 `photo_batch_limit {limit, upgradePath}` | n/a | The batch is longer than the tier's `TIER_<T>_PHOTO_BATCH` (free 3, premium 10, pro 25). Nothing was charged or saved. `upgradePath` is the next rung that raises it. Anonymous gets 403 `sign_in_required` instead (`photoBatch` 0). The UI shows the upgrade CTA and sends `photo_export_gated {reason: batch}`. |
+| 403 `photo_content_limit {limit, used, upgradePath}` | n/a | MM221. The doc has more text layers than `TIER_<T>_PHOTO_CONTENT_LAYERS` (8 / 8 / 32 / 32). Nothing was saved or rendered. The UI shows the cap from `/api/tiers` and sends `photo_content_gated`. |
+| 422 `photo_doc_invalid {code: outline_mismatch}` | n/a | MM221 conformance check (every save, export, batch, preset): a stored text glyph outline is not the outline of that glyph in the server's font file (`CONTENT_STUDIO_FONTS_DIR`). A real browser never sends one; a burst of them means a tampered client or the UI's font files differ from the API's (run `node scripts/gen-photo-fonts.mjs --check` in the UI). If the font directory is unreadable the check is skipped with the log line `photo: text outline check disabled`. |
 | 403 `photo_projects_limit {limit, used, upgradePath}` | n/a | A new saved project would exceed `TIER_<T>_PHOTO_PROJECTS` (free 5, premium 50, pro unlimited). Delete projects (or raise the tier); existing ones are untouched. The UI sends `photo_export_gated {reason: projects}`. |
 
 The admin `/aperture` page (admin UI, behind the analytics `/v1/admin/photo/*` datasets) shows funnel, export health (client vs `server_photo_export_counted`), gating hits and top adjustments.
@@ -1267,6 +1273,7 @@ The admin `/aperture` page (admin UI, behind the analytics `/v1/admin/photo/*` d
 sudo -u <api-user> python3 -m venv /opt/media-manipulator-ai/venvs/photo
 /opt/media-manipulator-ai/venvs/photo/bin/pip install --upgrade pip
 /opt/media-manipulator-ai/venvs/photo/bin/pip install "numpy==2.4.6" "opencv-python-headless==5.0.0.93" "pillow==13.0.0" "scipy==1.17.1"
+/opt/media-manipulator-ai/venvs/photo/bin/pip install "skia-python==144.1"   # MM221: fills text layers (imported only when a doc has one)
 sudo cp scripts/server/photo_render.py /opt/media-manipulator-ai/scripts/photo_render.py
 rm -rf /tmp/photo-goldens && mkdir /tmp/photo-goldens
 cp -r internal/photo/testdata/goldens internal/photo/testdata/golden-docs internal/photo/testdata/docs internal/photo/testdata/images /tmp/photo-goldens/
@@ -1274,7 +1281,7 @@ cp internal/photo/testdata/golden-manifest.json /tmp/photo-goldens/ 2>/dev/null 
 /opt/media-manipulator-ai/venvs/photo/bin/python -I /opt/media-manipulator-ai/scripts/photo_render.py --selftest /tmp/photo-goldens/goldens
 ```
 
-The pins above are the versions the script was verified with on the MacBook (Python 3.11). `--selftest <dir>` expects `docs/`, `golden-docs/`, `images/` (and the optional `golden-manifest.json`, which supplies the per-golden `borderPx`) next to `<dir>`, so pass the `goldens` folder of the copied tree. It prints one `PASS|FAIL` line per golden with mean / p99 / max error and exits 1 on any FAIL. Paste the lines into the MM96 ticket log. The `ops` allowance is not touched; no migration is needed. After the deploy `GET /api/photo/capabilities` must report `render:true, aiMasks:true, heal:true`.
+The pins above are the versions the script was verified with on the MacBook (Python 3.11; skia-python 144.1 with Python 3.12, MM221). **MM221 text layers:** `skia-python==144.1` (BSD) fills the stored glyph outlines; it has manylinux x86_64 wheels for cp39-cp315. Without it a doc with a text layer fails to render (`ModuleNotFoundError: skia`) while every other doc still renders. The `text_*` goldens are measured with the tolerance class `text` (mean ≤ 0.5, p99 ≤ 8, max ≤ 64 over the text layers' bounds, colour premultiplied by alpha plus the alpha itself; the doc's own class elsewhere); MacBook measurement 2026-12-10: max ≤ 15, p99 ≤ 5, mean ≤ 0.37 on all 24. `--selftest <dir>` expects `docs/`, `golden-docs/`, `images/` (and the optional `golden-manifest.json`, which supplies the per-golden `borderPx`) next to `<dir>`, so pass the `goldens` folder of the copied tree. It prints one `PASS|FAIL` line per golden with mean / p99 / max error and exits 1 on any FAIL. Paste the lines into the MM96 ticket log. The `ops` allowance is not touched; no migration is needed. After the deploy `GET /api/photo/capabilities` must report `render:true, aiMasks:true, heal:true`.
 
 **Database:** run `go run ./internal/migrations up` for `20261103001_photo_projects` BEFORE deploying this build (MM96 adds no migration).
 
@@ -2137,6 +2144,86 @@ and whether analysis was enqueued. The UI reads it via
 **`analysis.json` (same dir)** is written asynchronously by
 `AnalysisQueue`. Status fetched via `GET /api/analysis/:jobID` — returns
 404 until the analysis finishes.
+
+**Options (MM200).** `speakers: true` (with `speakerCount`: omitted /
+`"auto"` / `0` = automatic, or 2 to 8) labels speakers; `wordTimings: true`
+adds per-word timings to the JSON file (ignored for VTT, SRT and TXT, so
+they never pay for it). Output: VTT `<v Speaker 1>` on each cue; SRT and TXT
+`Speaker 1: ` at each change of speaker; JSON `speaker` on each segment and,
+with word timings, on each word. Names are `Speaker 1`, `Speaker 2` in order
+of first speech, in English in every file. `transcribe_result.json` carries
+`speaker` per segment and `speakerCount`. One `ai_ops` as before; length
+limits unchanged.
+
+#### 7.7.1 Speaker labels (MM200)
+
+A speakers job runs `TRANSCRIBE_SPEAKERS_BIN` with `--hf_token local-cache
+--speaker_num <0|2..8>` inside the same Whisper slot and GPU grant
+(scheduler Kind `whisper-ct2[speakers]`, Whisper's VRAM estimate + 1.5 GB).
+whisper-ctranslate2 (0.5.6 and later) runs pyannote.audio's
+`pyannote/speaker-diarization-community-1` first, frees it, then
+transcribes, and puts each line's speaker in its JSON. The placeholder
+`--hf_token` only switches the speaker pass on: pyannote ignores a value
+that does not start with `hf_`, and `HF_HUB_OFFLINE=1` makes it load from
+`$HF_HOME`. The API also sets `PYANNOTE_METRICS_ENABLED=false` (pyannote 4
+otherwise sends usage metrics, file duration and speaker count, to
+`otel.pyannote.ai`) and `CUDA_VISIBLE_DEVICES=<scheduler card>` with
+`--device_index 0`, because pyannote always uses the first visible card.
+
+**Never on a rented GPU.** `whisper-ct2[speakers]` is a Never row in
+`internal/burst/profiles.go`: the `audio` image has no pyannote.audio or
+speaker model. Promote it only after the image's path list
+(`internal/burst/manifest/families/audio.paths`) carries the speakers venv
+and the model cache.
+
+**Install (once, on the server; read 2026-12-10).** whisper-ctranslate2
+0.5.9 (MIT; README "Diarization") and pyannote.audio 4.0.4 (MIT, the version
+its own end-to-end tests pin) in a separate venv, so the main Whisper venv,
+captions, summaries and the burst image are untouched:
+
+```bash
+sudo python3 -m venv /opt/creatv/whisper-ct2-speakers
+sudo /opt/creatv/whisper-ct2-speakers/bin/pip install --upgrade pip
+sudo /opt/creatv/whisper-ct2-speakers/bin/pip install "whisper-ctranslate2==0.5.9" "pyannote.audio==4.0.4"
+# torch for this host's CUDA 12.8 (Blackwell) if pip chose another build:
+sudo /opt/creatv/whisper-ct2-speakers/bin/pip install --force-reinstall torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+/opt/creatv/whisper-ct2-speakers/bin/whisper-ctranslate2 --version   # 0.5.9
+```
+
+The model is gated: sign in on
+<https://huggingface.co/pyannote/speaker-diarization-community-1>, accept
+its conditions (it shares your contact details with pyannote and may send
+occasional email; the model itself is CC-BY-4.0, commercial use allowed with
+attribution, which `/licenses` carries), make a **read-only** token at
+<https://hf.co/settings/tokens>, then download it into the shared cache as
+the API's user (the token is typed at the prompt, never in a file you
+commit or a chat):
+
+```bash
+sudo -u <api-user> env HF_HOME=/var/lib/creatv/hf \
+  /opt/creatv/whisper-ct2-speakers/bin/hf auth login     # paste the token
+sudo -u <api-user> env HF_HOME=/var/lib/creatv/hf \
+  /opt/creatv/whisper-ct2-speakers/bin/hf download pyannote/speaker-diarization-community-1
+```
+
+Check it runs offline exactly as the API will (any two-voice WAV):
+
+```bash
+sudo -u <api-user> env HF_HOME=/var/lib/creatv/hf HF_HUB_OFFLINE=1 PYANNOTE_METRICS_ENABLED=false CUDA_VISIBLE_DEVICES=0 \
+  /opt/creatv/whisper-ct2-speakers/bin/whisper-ctranslate2 two-voices.wav --model medium --device cuda --device_index 0 \
+  --compute_type float16 --hf_token local-cache --speaker_num 0 --output_format json --output_dir /tmp/spk
+grep -o '"speaker": *"[^"]*"' /tmp/spk/two-voices.json | sort | uniq -c
+```
+
+Then set `TRANSCRIBE_SPEAKERS_ENABLED=true` (only once the Privacy Policy
+sentence is merged and deployed) and restart.
+
+| Symptom | Cause | Recovery |
+| --- | --- | --- |
+| `speaker labels are switched on but TRANSCRIBE_SPEAKERS_BIN ... is not an executable file` | Switch on, venv missing | Install the venv above or set `TRANSCRIBE_SPEAKERS_ENABLED=false`. |
+| `whisper-ctranslate2 failed ... speakers=on` with `Could not download config.yaml ... gated` | Model not in `$HF_HOME/hub` (offline run cannot fetch it) | Run the `hf download` step as the API's user. |
+| `Unable to import pyannote.audio` / `torchcodec` warnings | Wrong venv or a torch build that does not match the host CUDA | Reinstall torch from the cu128 index in the speakers venv. |
+| Every line is `Speaker 1` | One voice, or voices too alike for automatic | Ask for the exact "Number of speakers". |
 
 **Failure modes:** see [§10 Common incidents](#10-common-incidents-and-recovery)
 for the famous HF_HOME, GPU OOM, and binary-resolution issues. The other

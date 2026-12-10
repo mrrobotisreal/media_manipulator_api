@@ -459,6 +459,10 @@
   "name": "Phân tách tông màu",
   "path": "/vi/tools/posterize-image"
  },
+ "tools/recorder": {
+  "name": "Trình ghi màn hình, camera và âm thanh",
+  "path": "/vi/tools/recorder"
+ },
  "tools/redact-text-in-image": {
   "name": "Che văn bản trong ảnh",
   "path": "/vi/tools/redact-text-in-image"

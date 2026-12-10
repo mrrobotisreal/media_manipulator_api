@@ -51,6 +51,16 @@ type Config struct {
 	Demucs6SModel   string
 	Demucs6SEnabled bool
 	VisionPython    string
+	// MM200: speaker labels in transcription. TranscribeSpeakersEnabled
+	// (TRANSCRIBE_SPEAKERS_ENABLED, default false) is the switch; while it is
+	// off the option is hidden (GET /api/features) and refused by /upload.
+	// TranscribeSpeakersBin (TRANSCRIBE_SPEAKERS_BIN) is whisper-ctranslate2
+	// in its own venv with pyannote.audio, so the main Whisper venv, captions,
+	// summaries and the burst images are untouched. The Hugging Face token the
+	// gated speaker model needs is TRANSCRIBE_SPEAKERS_HF_TOKEN, read at job
+	// time by the transcription service and never stored here.
+	TranscribeSpeakersEnabled bool
+	TranscribeSpeakersBin     string
 	// FacePrivacyScript is the path to the runtime face privacy script on the
 	// GPU host (configured via AI_FACE_PRIVACY_SCRIPT, default
 	// /opt/media-manipulator-ai/scripts/face_privacy.py). A reference copy of
@@ -398,6 +408,10 @@ type Config struct {
 	// anonymous 0 (guests keep presets in the browser). PROPOSED numbers (Mitch has
 	// not confirmed): 0 / 10 / 100 / unlimited.
 	TierAnonPhotoPresets, TierFreePhotoPresets, TierPremiumPhotoPresets, TierProPhotoPresets int
+	// TierXPhotoContentLayers (MM221): text (later shape and image) layers per
+	// Aperture doc, 8 / 8 / 32 / 32 (Mitch, 2026-12-10). 32 is the sanitizer's
+	// hard ceiling (photo.MaxContentLayers); a higher value has no effect.
+	TierAnonPhotoContentLayers, TierFreePhotoContentLayers, TierPremiumPhotoContentLayers, TierProPhotoContentLayers int
 	// RateLimitPhotoPresets*: the photo_presets bucket (POST /api/photo/presets and
 	// its thumbnail upload).
 	RateLimitPhotoPresetsPerSessionPerHour int
@@ -768,16 +782,20 @@ func Load() *Config {
 		S3ResultPrefix:     getEnv("S3_RESULT_PREFIX", "results"),
 		AWSCLIBin:          getEnv("AWS_CLI_BIN", "aws"),
 
-		AIEnabled:         getEnvBool("AI_ENABLED", true),
-		AIRootDir:         getEnv("AI_ROOT_DIR", "/opt/media-manipulator-ai"),
-		AICUDAGPU:         getEnvIntDefault("AI_CUDA_GPU", 1),
-		AIVulkanGPU:       getEnvIntDefault("AI_VULKAN_GPU", 1),
-		DeepFilterBin:     getEnv("AI_DEEPFILTER_BIN", "/opt/media-manipulator-ai/venvs/audio-clean/bin/deepFilter"),
-		DemucsBin:         getEnv("AI_DEMUCS_BIN", "/opt/media-manipulator-ai/venvs/audio-separate/bin/demucs"),
-		DemucsModel:       getEnv("AI_DEMUCS_MODEL", "htdemucs"),
-		Demucs6SModel:     getEnv("AI_DEMUCS_6S_MODEL", "htdemucs_6s"),
-		Demucs6SEnabled:   getEnvBool("AI_DEMUCS_6S_ENABLED", false),
-		VisionPython:      getEnv("AI_VISION_PYTHON", "/opt/media-manipulator-ai/venvs/vision-privacy/bin/python"),
+		AIEnabled:       getEnvBool("AI_ENABLED", true),
+		AIRootDir:       getEnv("AI_ROOT_DIR", "/opt/media-manipulator-ai"),
+		AICUDAGPU:       getEnvIntDefault("AI_CUDA_GPU", 1),
+		AIVulkanGPU:     getEnvIntDefault("AI_VULKAN_GPU", 1),
+		DeepFilterBin:   getEnv("AI_DEEPFILTER_BIN", "/opt/media-manipulator-ai/venvs/audio-clean/bin/deepFilter"),
+		DemucsBin:       getEnv("AI_DEMUCS_BIN", "/opt/media-manipulator-ai/venvs/audio-separate/bin/demucs"),
+		DemucsModel:     getEnv("AI_DEMUCS_MODEL", "htdemucs"),
+		Demucs6SModel:   getEnv("AI_DEMUCS_6S_MODEL", "htdemucs_6s"),
+		Demucs6SEnabled: getEnvBool("AI_DEMUCS_6S_ENABLED", false),
+		VisionPython:    getEnv("AI_VISION_PYTHON", "/opt/media-manipulator-ai/venvs/vision-privacy/bin/python"),
+
+		TranscribeSpeakersEnabled: getEnvBool("TRANSCRIBE_SPEAKERS_ENABLED", false),
+		TranscribeSpeakersBin:     getEnv("TRANSCRIBE_SPEAKERS_BIN", "/opt/creatv/whisper-ct2-speakers/bin/whisper-ctranslate2"),
+
 		FacePrivacyScript: getEnv("AI_FACE_PRIVACY_SCRIPT", "/opt/media-manipulator-ai/scripts/face_privacy.py"),
 		TextRedactScript:  getEnv("AI_TEXT_REDACT_SCRIPT", "/opt/media-manipulator-ai/scripts/redact_text_pii.py"),
 		RembgBin:          getEnv("AI_REMBG_BIN", "/opt/media-manipulator-ai/venvs/bg-remove/bin/rembg"),
@@ -986,6 +1004,9 @@ func Load() *Config {
 		TierAnonPhotoPresets:                   getEnvIntDefault("TIER_ANON_PHOTO_PRESETS", 0),
 		TierFreePhotoPresets:                   getEnvIntDefault("TIER_FREE_PHOTO_PRESETS", 10),
 		TierPremiumPhotoPresets:                getEnvIntDefault("TIER_PREMIUM_PHOTO_PRESETS", 100),
+		TierAnonPhotoContentLayers:             getEnvIntDefault("TIER_ANON_PHOTO_CONTENT_LAYERS", 8),
+		TierFreePhotoContentLayers:             getEnvIntDefault("TIER_FREE_PHOTO_CONTENT_LAYERS", 8),
+		TierPremiumPhotoContentLayers:          getEnvIntDefault("TIER_PREMIUM_PHOTO_CONTENT_LAYERS", 32),
 		RateLimitPhotoPresetsPerSessionPerHour: getEnvInt("RATE_LIMIT_PHOTO_PRESETS_PER_SESSION_PER_HOUR", 200),
 		RateLimitPhotoPresetsPerIPPerHour:      getEnvInt("RATE_LIMIT_PHOTO_PRESETS_PER_IP_PER_HOUR", 400),
 		TierAnonPhotoBatch:                     getEnvIntDefault("TIER_ANON_PHOTO_BATCH", 0),
@@ -1261,6 +1282,7 @@ func applyProTierDefaults(c *Config) {
 	c.TierProPhotoBatch = getEnvIntDefault("TIER_PRO_PHOTO_BATCH", 25)
 	// MM103: Pro saves unlimited presets (proposed; env-overridable).
 	c.TierProPhotoPresets = getEnvIntDefault("TIER_PRO_PHOTO_PRESETS", -1)
+	c.TierProPhotoContentLayers = getEnvIntDefault("TIER_PRO_PHOTO_CONTENT_LAYERS", 32)
 }
 
 // clampDuration bounds d to [lo, hi].

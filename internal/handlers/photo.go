@@ -21,6 +21,7 @@ import (
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/middleware"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/models"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/photo"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/retention"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/services"
@@ -76,6 +77,10 @@ type PhotoHandler struct {
 	capsOnce sync.Once
 	caps     PhotoCaps
 	psd      psdState // MM220 (photo_psd.go)
+	// outlines is the MM221 conformance check (built on first use from
+	// CONTENT_STUDIO_FONTS_DIR and the caption catalogue; see checkOutlines).
+	outlinesOnce sync.Once
+	outlines     *photo.OutlineChecker
 	// counted is the server_photo_export_counted seam (see emitCounted).
 	counted func(c *gin.Context, format, tier, mpBucket string, batch bool)
 }
@@ -316,19 +321,106 @@ func (h *PhotoHandler) sanitizeDoc(c *gin.Context, raw []byte) ([]byte, bool) {
 	l.MaxDocBytes = h.maxDocBytes()
 	out, err := photo.Sanitize(raw, l)
 	if err != nil {
-		var ve *photo.ValidationError
-		if errors.As(err, &ve) {
-			status := http.StatusUnprocessableEntity
-			if ve.Code == photo.CodeTooLarge {
-				status = http.StatusRequestEntityTooLarge
-			}
-			c.JSON(status, gin.H{"error": "photo_doc_invalid", "code": ve.Code, "path": ve.Path, "message": ve.Message})
-			return nil, false
-		}
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "photo_doc_invalid"})
+		h.writeDocError(c, "photo_doc_invalid", err)
+		return nil, false
+	}
+	if !h.contentWithinPlan(c, photo.ContentLayerCount(out)) {
+		return nil, false
+	}
+	if err := h.checkOutlines(out); err != nil {
+		h.writeDocError(c, "photo_doc_invalid", err)
 		return nil, false
 	}
 	return out, true
+}
+
+// writeDocError answers a sanitizer refusal (422, or 413 for an oversize doc).
+func (h *PhotoHandler) writeDocError(c *gin.Context, code string, err error) {
+	var ve *photo.ValidationError
+	if errors.As(err, &ve) {
+		status := http.StatusUnprocessableEntity
+		if ve.Code == photo.CodeTooLarge {
+			status = http.StatusRequestEntityTooLarge
+		}
+		c.JSON(status, gin.H{"error": code, "code": ve.Code, "path": ve.Path, "message": ve.Message})
+		return
+	}
+	c.JSON(http.StatusUnprocessableEntity, gin.H{"error": code})
+}
+
+// contentWithinPlan enforces photoContentLayers (MM221): a doc with more
+// content (text) layers than the caller's plan allows is 403
+// photo_content_limit {limit, used, upgradePath}. The sanitizer's hard
+// ceiling (photo.MaxContentLayers) has already applied.
+func (h *PhotoHandler) contentWithinPlan(c *gin.Context, used int) bool {
+	if used == 0 {
+		return true
+	}
+	limit, tier := -1, tiers.TierAnonymous
+	if res, ok := middleware.ResolveTier(c); ok {
+		limit, tier = res.Limits.PhotoContentLayers, res.Tier
+	} else if h.cfg != nil {
+		limit = h.cfg.TierAnonPhotoContentLayers
+	}
+	if limit < 0 || used <= limit {
+		return true
+	}
+	c.JSON(http.StatusForbidden, gin.H{
+		"error": "photo_content_limit", "message": "This photo has more text layers than your plan allows.",
+		"limit": limit, "used": used, "upgradePath": vectorUpgradePath(tier),
+	})
+	return false
+}
+
+// checkOutlines runs the MM221 conformance check (Q4: on every save and
+// render): every stored glyph outline must be the outline of that glyph in
+// the server's font file. When the font files cannot be read on this host the
+// check is skipped with a warning (a forged outline can at worst draw filled
+// paths inside its own box, design §6.2), so a font deploy problem never
+// blocks saving.
+func (h *PhotoHandler) checkOutlines(doc []byte) error {
+	if photo.ContentLayerCount(doc) == 0 {
+		return nil
+	}
+	h.outlinesOnce.Do(func() {
+		dir := ""
+		if h.cfg != nil {
+			dir = captionFontsDir(h.cfg.ContentStudioFontsDir)
+		}
+		if dir == "" {
+			h.logger.Warn("photo: text outline check disabled: CONTENT_STUDIO_FONTS_DIR is not a directory")
+			return
+		}
+		oc := photo.NewOutlineChecker(photoOutlineFonts(dir))
+		if err := oc.Ready(); err != nil {
+			h.logger.Warn("photo: text outline check disabled", "error", err.Error())
+			return
+		}
+		h.outlines = oc
+	})
+	if h.outlines == nil {
+		return nil
+	}
+	err := h.outlines.CheckDoc(doc)
+	var ve *photo.ValidationError
+	if err != nil && !errors.As(err, &ve) {
+		h.logger.Warn("photo: text outline check failed to run", "error", err.Error())
+		return nil
+	}
+	return err
+}
+
+// photoOutlineFonts lists the caption catalogue's font files (the text family
+// catalogue, design §6.1) under dir.
+func photoOutlineFonts(dir string) []photo.OutlineFont {
+	out := make([]photo.OutlineFont, 0, 2*len(models.StudioCaptionFonts))
+	for _, f := range models.StudioCaptionFonts {
+		out = append(out, photo.OutlineFont{Family: f.Family, Weight: 400, Path: filepath.Join(dir, f.Regular)})
+		if f.Bold != "" {
+			out = append(out, photo.OutlineFont{Family: f.Family, Weight: 700, Path: filepath.Join(dir, f.Bold)})
+		}
+	}
+	return out
 }
 
 // withSource returns doc (canonical) with source.width/height set to the
@@ -357,31 +449,32 @@ func (h *PhotoHandler) withSource(doc []byte, w, hgt int) ([]byte, error) {
 
 // Capabilities handles GET /photo/capabilities (anyone).
 //
-//	200 {enabled, render, formats, maxMegapixels, photoProjects, photoBatch, photoPresets, aiMasks, heal, psd, tier}
+//	200 {enabled, render, formats, maxMegapixels, photoProjects, photoBatch, photoPresets, photoContentLayers, aiMasks, heal, psd, tier}
 //
 // render, aiMasks and heal report whether the renderer venv, rembg and LaMa are
 // installed (checked once, cached; MM96). psd (MM220) is whether ImageMagick
 // listed a PSD reader at start-up: Photoshop files open only then.
 func (h *PhotoHandler) Capabilities(c *gin.Context) {
 	tier := tiers.TierAnonymous
-	limits := tiers.Limits{PhotoMaxMegapixels: 12}
+	limits := tiers.Limits{PhotoMaxMegapixels: 12, PhotoContentLayers: 8}
 	if res, ok := middleware.ResolveTier(c); ok {
 		tier, limits = res.Tier, res.Limits
 	}
 	enabled := h != nil && (h.cfg == nil || h.cfg.PhotoEnabled)
 	caps := h.capabilities()
 	c.JSON(http.StatusOK, gin.H{
-		"enabled":       enabled,
-		"render":        caps.Render,
-		"formats":       photoCapabilityFormats,
-		"maxMegapixels": limits.PhotoMaxMegapixels,
-		"photoProjects": limits.PhotoProjects,
-		"photoBatch":    limits.PhotoBatch,
-		"photoPresets":  limits.PhotoPresets,
-		"aiMasks":       caps.AIMasks,
-		"heal":          caps.Heal,
-		"psd":           h.psdReadable(),
-		"tier":          string(tier),
+		"enabled":            enabled,
+		"render":             caps.Render,
+		"formats":            photoCapabilityFormats,
+		"maxMegapixels":      limits.PhotoMaxMegapixels,
+		"photoProjects":      limits.PhotoProjects,
+		"photoBatch":         limits.PhotoBatch,
+		"photoPresets":       limits.PhotoPresets,
+		"photoContentLayers": limits.PhotoContentLayers,
+		"aiMasks":            caps.AIMasks,
+		"heal":               caps.Heal,
+		"psd":                h.psdReadable(),
+		"tier":               string(tier),
 	})
 }
 
