@@ -459,6 +459,10 @@
   "name": "Постеризация",
   "path": "/ru/tools/posterize-image"
  },
+ "tools/recorder": {
+  "name": "Запись экрана, камеры и звука",
+  "path": "/ru/tools/recorder"
+ },
  "tools/redact-text-in-image": {
   "name": "Скрытие текста на изображении",
   "path": "/ru/tools/redact-text-in-image"

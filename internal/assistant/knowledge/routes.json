@@ -904,6 +904,11 @@
   ]
  },
  {
+  "route": "/tools/recorder",
+  "kind": "tool",
+  "slug": "recorder"
+ },
+ {
   "route": "/tools/redact-text-in-image",
   "kind": "tool",
   "slug": "redact-text-in-image"

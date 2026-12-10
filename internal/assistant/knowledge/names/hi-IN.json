@@ -459,6 +459,10 @@
   "name": "पोस्टराइज़",
   "path": "/hi/tools/posterize-image"
  },
+ "tools/recorder": {
+  "name": "स्क्रीन, कैमरा और ऑडियो रिकॉर्डर",
+  "path": "/hi/tools/recorder"
+ },
  "tools/redact-text-in-image": {
   "name": "इमेज में टेक्स्ट छिपाएँ",
   "path": "/hi/tools/redact-text-in-image"

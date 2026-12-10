@@ -459,6 +459,10 @@
   "name": "포스터라이즈",
   "path": "/ko/tools/posterize-image"
  },
+ "tools/recorder": {
+  "name": "화면·카메라·오디오 녹화기",
+  "path": "/ko/tools/recorder"
+ },
  "tools/redact-text-in-image": {
   "name": "이미지 속 텍스트 가리기",
   "path": "/ko/tools/redact-text-in-image"
