@@ -87,6 +87,8 @@ func TestParseVersionBodiesRoundTripsSidecar(t *testing.T) {
 		Enabled:       &enabled,
 		Audio:         &models.StudioAudioConfig{DuckingEnabled: true, DuckVoiceTrackID: "t1"},
 		Markers:       []models.StudioMarker{{ID: "m1", T: 1.5}},
+		// MM198
+		TranscriptFingerprint: "0a1b2c3d",
 	}
 	captions, err := json.Marshal(sidecar)
 	if err != nil {
@@ -118,6 +120,9 @@ func TestParseVersionBodiesRoundTripsSidecar(t *testing.T) {
 	}
 	if len(snap.Markers) != 1 || snap.Markers[0].ID != "m1" {
 		t.Errorf("markers lost: %+v", snap.Markers)
+	}
+	if snap.TranscriptFingerprint != "0a1b2c3d" {
+		t.Errorf("transcript fingerprint lost: %q", snap.TranscriptFingerprint)
 	}
 }
 

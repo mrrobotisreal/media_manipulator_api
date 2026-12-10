@@ -649,6 +649,21 @@ func sanitizeTrackEffects(fx *StudioTrackEffects) *StudioTrackEffects {
 	return out
 }
 
+// SanitizeTranscriptFingerprint keeps an MM198 transcript fingerprint only
+// when it is the client's short lowercase hex hash; anything else is dropped
+// (the panel then trusts the transcript, as for projects made before MM198).
+func SanitizeTranscriptFingerprint(fp string) string {
+	if len(fp) == 0 || len(fp) > 16 {
+		return ""
+	}
+	for _, r := range fp {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return ""
+		}
+	}
+	return fp
+}
+
 // SanitizeMarkers clamps, sorts, and caps the project marker list.
 func SanitizeMarkers(ms []StudioMarker) []StudioMarker {
 	if len(ms) == 0 {

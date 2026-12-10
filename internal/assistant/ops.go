@@ -100,7 +100,8 @@ func (v *OpsValidator) compiled(surface string) (*jsonschema.Schema, error) {
 	return s, nil
 }
 
-// Validate checks an ops array (raw JSON) against the surface's schema.
+// Validate checks an ops array (raw JSON) against the surface's schema, then
+// the rules JSON Schema cannot state (opRefinements).
 func (v *OpsValidator) Validate(surface string, ops json.RawMessage) error {
 	s, err := v.compiled(surface)
 	if err != nil {
@@ -110,7 +111,33 @@ func (v *OpsValidator) Validate(surface string, ops json.RawMessage) error {
 	if err != nil {
 		return fmt.Errorf("ops are not JSON: %w", err)
 	}
-	return s.Validate(inst)
+	if err := s.Validate(inst); err != nil {
+		return err
+	}
+	return opRefinements(surface, ops)
+}
+
+// opRefinements are the cross-field rules of the UI's refinementProblems
+// (lib/assistant/ops/studio.ts) that a JSON Schema cannot express. MM198:
+// ripple_delete_range needs endSeconds after startSeconds.
+func opRefinements(surface string, ops json.RawMessage) error {
+	if surface != SurfaceStudio {
+		return nil
+	}
+	var list []struct {
+		Op           string   `json:"op"`
+		StartSeconds *float64 `json:"startSeconds"`
+		EndSeconds   *float64 `json:"endSeconds"`
+	}
+	if err := json.Unmarshal(ops, &list); err != nil {
+		return fmt.Errorf("ops are not a list: %w", err)
+	}
+	for i, o := range list {
+		if o.Op == "ripple_delete_range" && o.StartSeconds != nil && o.EndSeconds != nil && !(*o.EndSeconds > *o.StartSeconds) {
+			return fmt.Errorf("ops[%d]: ripple_delete_range needs endSeconds after startSeconds", i)
+		}
+	}
+	return nil
 }
 
 // validateArgs checks a tool call's arguments against a tool's parameter
