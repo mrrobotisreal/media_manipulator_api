@@ -41,6 +41,16 @@ type Config struct {
 	DeepFilterBin string
 	DemucsBin     string
 	VisionPython  string
+	// MM200: speaker labels in transcription. TranscribeSpeakersEnabled
+	// (TRANSCRIBE_SPEAKERS_ENABLED, default false) is the switch; while it is
+	// off the option is hidden (GET /api/features) and refused by /upload.
+	// TranscribeSpeakersBin (TRANSCRIBE_SPEAKERS_BIN) is whisper-ctranslate2
+	// in its own venv with pyannote.audio, so the main Whisper venv, captions,
+	// summaries and the burst images are untouched. The Hugging Face token the
+	// gated speaker model needs is TRANSCRIBE_SPEAKERS_HF_TOKEN, read at job
+	// time by the transcription service and never stored here.
+	TranscribeSpeakersEnabled bool
+	TranscribeSpeakersBin     string
 	// FacePrivacyScript is the path to the runtime face privacy script on the
 	// GPU host (configured via AI_FACE_PRIVACY_SCRIPT, default
 	// /opt/media-manipulator-ai/scripts/face_privacy.py). A reference copy of
@@ -756,13 +766,17 @@ func Load() *Config {
 		S3ResultPrefix:     getEnv("S3_RESULT_PREFIX", "results"),
 		AWSCLIBin:          getEnv("AWS_CLI_BIN", "aws"),
 
-		AIEnabled:         getEnvBool("AI_ENABLED", true),
-		AIRootDir:         getEnv("AI_ROOT_DIR", "/opt/media-manipulator-ai"),
-		AICUDAGPU:         getEnvIntDefault("AI_CUDA_GPU", 1),
-		AIVulkanGPU:       getEnvIntDefault("AI_VULKAN_GPU", 1),
-		DeepFilterBin:     getEnv("AI_DEEPFILTER_BIN", "/opt/media-manipulator-ai/venvs/audio-clean/bin/deepFilter"),
-		DemucsBin:         getEnv("AI_DEMUCS_BIN", "/opt/media-manipulator-ai/venvs/audio-separate/bin/demucs"),
-		VisionPython:      getEnv("AI_VISION_PYTHON", "/opt/media-manipulator-ai/venvs/vision-privacy/bin/python"),
+		AIEnabled:     getEnvBool("AI_ENABLED", true),
+		AIRootDir:     getEnv("AI_ROOT_DIR", "/opt/media-manipulator-ai"),
+		AICUDAGPU:     getEnvIntDefault("AI_CUDA_GPU", 1),
+		AIVulkanGPU:   getEnvIntDefault("AI_VULKAN_GPU", 1),
+		DeepFilterBin: getEnv("AI_DEEPFILTER_BIN", "/opt/media-manipulator-ai/venvs/audio-clean/bin/deepFilter"),
+		DemucsBin:     getEnv("AI_DEMUCS_BIN", "/opt/media-manipulator-ai/venvs/audio-separate/bin/demucs"),
+		VisionPython:  getEnv("AI_VISION_PYTHON", "/opt/media-manipulator-ai/venvs/vision-privacy/bin/python"),
+
+		TranscribeSpeakersEnabled: getEnvBool("TRANSCRIBE_SPEAKERS_ENABLED", false),
+		TranscribeSpeakersBin:     getEnv("TRANSCRIBE_SPEAKERS_BIN", "/opt/creatv/whisper-ct2-speakers/bin/whisper-ctranslate2"),
+
 		FacePrivacyScript: getEnv("AI_FACE_PRIVACY_SCRIPT", "/opt/media-manipulator-ai/scripts/face_privacy.py"),
 		TextRedactScript:  getEnv("AI_TEXT_REDACT_SCRIPT", "/opt/media-manipulator-ai/scripts/redact_text_pii.py"),
 		RembgBin:          getEnv("AI_REMBG_BIN", "/opt/media-manipulator-ai/venvs/bg-remove/bin/rembg"),

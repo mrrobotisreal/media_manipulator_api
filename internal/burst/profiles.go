@@ -89,6 +89,7 @@ var profiles = []Profile{
 	never("lama[photo]", "Aperture interactive heal; editor latency"),
 	never("whisper-ct2[analysis]", "background analysis queue; never burst"),
 	never("whisper-ct2[summary]", "video-summary step runs inside the summary pipeline; not in wave 1"),
+	never("whisper-ct2[speakers]", "transcription with speaker labels (MM200): the audio image has no pyannote.audio or speaker model"),
 	never("document-scan-preclean", "document-scan secondary stage on a local card; not in wave 1"),
 	never("document-scan-", "document-scan secondary stages run on a local card; only their ollama[...] primaries burst (wave 2)"),
 }
