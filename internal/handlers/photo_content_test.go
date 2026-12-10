@@ -26,7 +26,6 @@ func textLayersDoc(t *testing.T, n int) string {
 	return b.String()
 }
 
-
 func TestPhotoContentLayersPlanCap(t *testing.T) {
 	e := newPhotoEnv(t)
 	id := e.create("free")
