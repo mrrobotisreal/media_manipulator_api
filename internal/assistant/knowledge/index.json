@@ -920,7 +920,7 @@
    "text overlay video",
    "export mp4"
   ],
-  "tokens": 2064
+  "tokens": 2343
  },
  "pages/tutorials/image/getting-started": {
   "title": "Getting Started with Image Conversion",
@@ -2733,7 +2733,7 @@
    "export mp4",
    "online video timeline"
   ],
-  "tokens": 3191
+  "tokens": 3302
  },
  "tools/convert-audio-to-flac": {
   "title": "Convert Audio to FLAC",
