@@ -365,7 +365,10 @@ Note: the earliest this rule deletes anything is 737 days after the oldest objec
 | `AI_RIFE_GPU` | `1` | Card for RIFE frame interpolation (`--gpu`), and that op's slot `ForceIndex`. Same Vulkan-index note. |
 | `AI_VRAM_MIB_<TOOL>` | `4096` each | MM94. VRAM the tool's GPU slot asks for (plus `GPU_SCHED_SAFETY_MARGIN_MIB`). `<TOOL>`: `REMOVE_BACKGROUND`, `AI_UPSCALE`, `FACE_PRIVACY`, `REDACT_TEXT`, `REMOVE_OBJECT`, `DEEPFILTER`, `DEMUCS`, `FRAME_INTERPOLATION`. 4096 is an unmeasured placeholder; set each from the section 7.2 VRAM table. |
 | `AI_DEEPFILTER_BIN` | `${AI_ROOT_DIR}/venvs/audio-clean/bin/deepFilter` | DeepFilterNet (audio denoise). |
-| `AI_DEMUCS_BIN` | `${AI_ROOT_DIR}/venvs/audio-separate/bin/demucs` | Demucs (vocals isolate/remove). |
+| `AI_DEMUCS_BIN` | `${AI_ROOT_DIR}/venvs/audio-separate/bin/demucs` | Demucs (vocals isolate/remove, and the MM201 stem split). |
+| `AI_DEMUCS_MODEL` | `htdemucs` | MM201. Demucs model for the vocal jobs and the 2- and 4-stem split (`-n`). Configuration, so a newer model can become the default without a code change. |
+| `AI_DEMUCS_6S_MODEL` | `htdemucs_6s` | MM201. Six-source model for a 6-stem split (vocals, drums, bass, guitar, piano, other). Its weights (`5c90dfd2-34c22ccb.th`) download into the torch hub cache of the API's user on its first run; run it once by hand first (see below). |
+| `AI_DEMUCS_6S_ENABLED` | `false` | MM201. While false, `/upload` refuses `ai.stems: 6` with a 400 before any allowance is spent and `GET /api/features` reports `stems6: false`, so the vocal remover offers only 2 and 4. Turn on only after listening to a six-stem run on the server: the model's makers call piano its weakest source. A six-stem split never goes to a rented GPU (`demucs[6s]` is a Never row) until the audio burst image's path list copies the six-source weights. |
 | `AI_VISION_PYTHON` | `${AI_ROOT_DIR}/venvs/vision-privacy/bin/python` | Python that runs face_privacy and text-PII scripts. |
 | `AI_FACE_PRIVACY_SCRIPT` | `${AI_ROOT_DIR}/scripts/face_privacy.py` | Path to the runtime script (a reference copy lives at `scripts/server/face_privacy.py` in the repo). |
 | `AI_TEXT_REDACT_SCRIPT` | `${AI_ROOT_DIR}/scripts/redact_text_pii.py` | OCR-based text redaction script. |
