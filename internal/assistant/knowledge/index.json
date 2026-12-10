@@ -714,7 +714,7 @@
    "anime.js",
    "mediabunny"
   ],
-  "tokens": 217
+  "tokens": 241
  },
  "pages/pricing": {
   "title": "Pricing and plans",
@@ -3926,7 +3926,7 @@
    "transcribe voice memo",
    "free audio transcription"
   ],
-  "tokens": 1143
+  "tokens": 1243
  },
  "tools/transcribe-video": {
   "title": "Transcribe Video",
@@ -3941,7 +3941,7 @@
    "speech to text from video",
    "generate VTT subtitles"
   ],
-  "tokens": 2389
+  "tokens": 2676
  },
  "tools/trim-audio": {
   "title": "Trim Audio",

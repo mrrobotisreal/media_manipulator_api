@@ -45,7 +45,7 @@ A: Very good on clear speech. Background noise, crosstalk and heavy accents lowe
 Q: Is my recording sent to OpenAI?
 A: No. The model runs on our own GPU server.
 Q: Can I get speaker labels?
-A: Not yet. Each segment in the JSON output has a start and an end time.
+A: Yes, once the form shows Label speakers: tick it and each line is named Speaker 1, Speaker 2 and so on, in every format, in the order the voices first speak. If the option is not on the form, it is not switched on yet. Word timings (JSON) adds every word with its own start and end time.
 Q: Does this count against my allowance?
 A: Yes, as one AI job on the AI allowance, which is separate from the everyday one. Failed jobs are not counted.
 
@@ -68,6 +68,6 @@ A: Yes, as one AI job on the AI allowance, which is separate from the everyday o
 
 ## Routing
 
-When to send a visitor here: Use when someone wants the words from an audio recording as text: a podcast, interview, voice memo or lecture in MP3, WAV, M4A, OGG or FLAC. Output can be plain text, SRT, VTT or JSON with timestamps, and the language is detected automatically.
+When to send a visitor here: Use when someone wants the words from an audio recording as text: a podcast, interview, voice memo or lecture in MP3, WAV, M4A, OGG or FLAC. Output can be plain text, SRT, VTT or JSON with timestamps (and per-word timings in JSON), and the language is detected automatically. Speaker labels (Speaker 1, Speaker 2) are offered only when the page shows the Label speakers option.
 When to send them elsewhere: If the source is a video file use Transcribe Video (transcribe-video). If they want a short written overview rather than the full text use Summarize Audio (summarize-audio). To translate an existing caption file use Caption Translator (caption-translator).
 Related tools: transcribe-video (transcribe speech from a video file); summarize-audio (summary and chapters instead of a full transcript); srt-generator (subtitle file focused output); caption-translator (translate the resulting captions); remove-background-noise (clean a noisy recording first)
