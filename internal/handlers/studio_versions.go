@@ -176,6 +176,8 @@ func (h *StudioHandler) RestoreStudioVersion(c *gin.Context) {
 				CaptionsEnabled: version.CaptionsEnabled,
 				Audio:           version.Audio,
 				Markers:         version.Markers,
+				// MM198: a restored version keeps the transcript state it had.
+				TranscriptFingerprint: version.TranscriptFingerprint,
 			})
 		},
 	)

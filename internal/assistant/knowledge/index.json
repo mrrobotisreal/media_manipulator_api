@@ -878,7 +878,7 @@
    "text overlay video",
    "export mp4"
   ],
-  "tokens": 1780
+  "tokens": 2064
  },
  "pages/tutorials/image/getting-started": {
   "title": "Getting Started with Image Conversion",
@@ -893,7 +893,7 @@
    "crop image",
    "remove EXIF metadata"
   ],
-  "tokens": 1791
+  "tokens": 1793
  },
  "pages/tutorials/motion": {
   "title": "How to Animate an SVG with Motion",
@@ -1708,17 +1708,19 @@
   "tokens": 353
  },
  "recipes/studio/tighten-pauses": {
-  "title": "Tighten pauses with markers",
+  "title": "Tighten the pauses",
   "kind": "recipe",
   "keywords": [
-   "Tighten pauses with markers",
+   "Tighten the pauses",
+   "tighten the pauses",
    "remove the pauses",
    "tighten the edit",
    "cut out silences",
+   "remove dead air",
    "make it faster paced",
    "jump cuts"
   ],
-  "tokens": 423
+  "tokens": 591
  },
  "recipes/studio/title-card": {
   "title": "Opening title card",
@@ -2667,7 +2669,7 @@
    "export mp4",
    "online video timeline"
   ],
-  "tokens": 3066
+  "tokens": 3191
  },
  "tools/convert-audio-to-flac": {
   "title": "Convert Audio to FLAC",
@@ -3394,7 +3396,7 @@
    "svg to gif",
    "logo animation"
   ],
-  "tokens": 3055
+  "tokens": 3067
  },
  "tools/normalize-audio": {
   "title": "Normalize Audio",
@@ -3573,7 +3575,7 @@
    "erase background from photo",
    "free background remover online"
   ],
-  "tokens": 2112
+  "tokens": 2086
  },
  "tools/remove-background-noise": {
   "title": "Remove Background Noise",
