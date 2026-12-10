@@ -13,6 +13,7 @@ How Aperture is organised: panels, the layer stack, history and export.
 ## Details
 
 Panels: presets (Presets), basic (Basic), detail (Detail), geometry (Geometry), masks (Masks), heal (Heal), redEye (Red-eye), curves (Curves), levels (Levels), hsl (Color (HSL)), colorBalance (Color balance), blackWhite (Black & white), channelMixer (Channel mixer), photoFilter (Photo filter), splitTone (Split toning), lut (LUT), effects (Effects), plus Layers and History.
+Two modes: Develop (the adjustment panels above) and Compose (text layers; panels Text and Layers). Both edit the one layer stack.
 Blend modes for a layer: normal, luminosity, color. Layers can be reordered, hidden, duplicated, renamed and faded with opacity.
 Every change is one undo step (Mod+Z / Shift+Mod+Z). Hold \ to see the original. Exports are rendered from the original at full resolution on the server (JPG, PNG, WebP, AVIF, TIFF) and count as one everyday job; the preview is drawn in the browser with WebGL2.
 Opening Photoshop files: Photoshop files (PSD, PSB) open as one flattened picture. Layers, text and effects are merged as Photoshop last saved them. Signed-in users only (the server reads the picture Photoshop stored in the file; guests are asked to sign in, as for HEIC). A file saved without "Maximize Compatibility" is refused with: This Photoshop file was saved without a flattened preview. Open it in Photoshop, turn on Maximize Compatibility, save, and try again. For layers kept apart, send the user to Photoshop; Aperture has no PSD export.

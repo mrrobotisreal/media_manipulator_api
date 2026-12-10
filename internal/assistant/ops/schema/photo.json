@@ -1440,6 +1440,189 @@
             ]
           }
         ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "add_text"
+          },
+          "reason": {
+            "$ref": "#/$defs/reason"
+          },
+          "text": {
+            "$ref": "#/$defs/text"
+          },
+          "family": {
+            "$ref": "#/$defs/text_family"
+          },
+          "bold": {
+            "type": "boolean"
+          },
+          "size": {
+            "$ref": "#/$defs/text_size"
+          },
+          "fill": {
+            "$ref": "#/$defs/hex_color"
+          },
+          "position": {
+            "$ref": "#/$defs/text_position"
+          },
+          "outline": {
+            "type": "boolean"
+          },
+          "shadow": {
+            "type": "boolean"
+          },
+          "background": {
+            "type": "boolean"
+          },
+          "name": {
+            "$ref": "#/$defs/layer_name"
+          }
+        },
+        "required": [
+          "op",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "update_content"
+          },
+          "reason": {
+            "$ref": "#/$defs/reason"
+          },
+          "layerId": {
+            "$ref": "#/$defs/layer_id"
+          },
+          "text": {
+            "$ref": "#/$defs/text"
+          },
+          "family": {
+            "$ref": "#/$defs/text_family"
+          },
+          "bold": {
+            "type": "boolean"
+          },
+          "size": {
+            "$ref": "#/$defs/text_size"
+          },
+          "fill": {
+            "$ref": "#/$defs/hex_color"
+          },
+          "position": {
+            "$ref": "#/$defs/text_position"
+          },
+          "rotate": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "outline": {
+            "type": "boolean"
+          },
+          "shadow": {
+            "type": "boolean"
+          },
+          "background": {
+            "type": "boolean"
+          },
+          "opacity": {
+            "$ref": "#/$defs/unit"
+          },
+          "blend": {
+            "$ref": "#/$defs/content_blend"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "name": {
+            "$ref": "#/$defs/layer_name"
+          }
+        },
+        "required": [
+          "op",
+          "layerId"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "text"
+            ]
+          },
+          {
+            "required": [
+              "family"
+            ]
+          },
+          {
+            "required": [
+              "bold"
+            ]
+          },
+          {
+            "required": [
+              "size"
+            ]
+          },
+          {
+            "required": [
+              "fill"
+            ]
+          },
+          {
+            "required": [
+              "position"
+            ]
+          },
+          {
+            "required": [
+              "rotate"
+            ]
+          },
+          {
+            "required": [
+              "outline"
+            ]
+          },
+          {
+            "required": [
+              "shadow"
+            ]
+          },
+          {
+            "required": [
+              "background"
+            ]
+          },
+          {
+            "required": [
+              "opacity"
+            ]
+          },
+          {
+            "required": [
+              "blend"
+            ]
+          },
+          {
+            "required": [
+              "enabled"
+            ]
+          },
+          {
+            "required": [
+              "name"
+            ]
+          }
+        ]
       }
     ]
   },
@@ -2613,6 +2796,73 @@
     "layer_id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{1,40}$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "text_family": {
+      "type": "string",
+      "enum": [
+        "Inter",
+        "Noto Sans",
+        "Open Sans",
+        "Montserrat",
+        "Poppins",
+        "Raleway",
+        "DejaVu Sans",
+        "Oswald",
+        "Bebas Neue",
+        "Anton",
+        "Bangers",
+        "Titan One",
+        "Lilita One",
+        "Bowlby One",
+        "Rubik Mono One",
+        "Russo One",
+        "Playfair Display",
+        "Merriweather",
+        "Lora",
+        "JetBrains Mono",
+        "Space Mono",
+        "Dancing Script",
+        "Pacifico",
+        "Noto Sans Hebrew",
+        "Noto Sans Arabic",
+        "Noto Sans SC",
+        "Noto Sans KR"
+      ]
+    },
+    "text_size": {
+      "type": "number",
+      "minimum": 0.005,
+      "maximum": 0.5
+    },
+    "hex_color": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "text_position": {
+      "type": "string",
+      "enum": [
+        "top",
+        "center",
+        "bottom",
+        "top_left",
+        "top_right",
+        "bottom_left",
+        "bottom_right"
+      ]
+    },
+    "content_blend": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "multiply",
+        "screen",
+        "overlay"
+      ]
     }
   }
 }
