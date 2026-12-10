@@ -459,6 +459,10 @@
   "name": "פוסטריזציה",
   "path": "/he/tools/posterize-image"
  },
+ "tools/recorder": {
+  "name": "מקליט מסך, מצלמה ואודיו",
+  "path": "/he/tools/recorder"
+ },
  "tools/redact-text-in-image": {
   "name": "הסתרת טקסט בתמונה",
   "path": "/he/tools/redact-text-in-image"

@@ -459,6 +459,10 @@
   "name": "Tonwerttrennung",
   "path": "/de/tools/posterize-image"
  },
+ "tools/recorder": {
+  "name": "Bildschirm-, Kamera- und Audiorecorder",
+  "path": "/de/tools/recorder"
+ },
  "tools/redact-text-in-image": {
   "name": "Text im Bild schwärzen",
   "path": "/de/tools/redact-text-in-image"

@@ -3544,6 +3544,24 @@
   ],
   "tokens": 2258
  },
+ "tools/recorder": {
+  "title": "Screen, Camera and Audio Recorder",
+  "kind": "tool",
+  "keywords": [
+   "recorder",
+   "Screen",
+   "Camera and Audio Recorder",
+   "online screen recorder",
+   "screen recorder with audio",
+   "record screen and webcam online",
+   "webcam recorder online",
+   "online voice recorder",
+   "record browser tab with sound",
+   "screen recorder no download",
+   "record screen in Chrome"
+  ],
+  "tokens": 2745
+ },
  "tools/redact-text-in-image": {
   "title": "Redact Text in Image",
   "kind": "tool",

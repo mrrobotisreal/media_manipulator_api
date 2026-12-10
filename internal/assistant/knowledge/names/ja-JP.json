@@ -459,6 +459,10 @@
   "name": "ポスタリゼーション",
   "path": "/ja/tools/posterize-image"
  },
+ "tools/recorder": {
+  "name": "画面・カメラ・音声レコーダー",
+  "path": "/ja/tools/recorder"
+ },
  "tools/redact-text-in-image": {
   "name": "画像内のテキストを伏せる",
   "path": "/ja/tools/redact-text-in-image"
