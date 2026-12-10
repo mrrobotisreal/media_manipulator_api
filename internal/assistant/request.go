@@ -28,7 +28,19 @@ type ChatBody struct {
 	Plan           bool        `json:"plan,omitempty"`
 	// FileRef names a file the user dropped into the guide (POST /assistant/files, MM116a).
 	FileRef string `json:"fileRef,omitempty"`
+	// BuildStep marks a message (or its editResult continuation) as one step
+	// of "Build it" in Darkroom (MM210): the plan's steps run one by one.
+	BuildStep *BuildStep `json:"buildStep,omitempty"`
 }
+
+// BuildStep is step Index of Total of a Medi build (both 1-based).
+type BuildStep struct {
+	Index int `json:"index"`
+	Total int `json:"total"`
+}
+
+// MaxBuildSteps bounds a build (the panel reads plans of up to this many steps).
+const MaxBuildSteps = 20
 
 // PageRef is the page the user is on.
 type PageRef struct {
@@ -157,6 +169,17 @@ func (b *ChatBody) Validate(maxFrameBytes int) (frameURL, frameAfterURL string, 
 	}
 	if b.Plan && b.Surface == SurfaceGuide {
 		return "", "", bad("invalid_body", "plan is for copilot surfaces")
+	}
+	if s := b.BuildStep; s != nil {
+		if b.Surface != SurfaceStudio {
+			return "", "", bad("invalid_body", "buildStep is for the Darkroom copilot")
+		}
+		if b.Plan {
+			return "", "", bad("invalid_body", "a build step is not a plan")
+		}
+		if s.Total < 1 || s.Total > MaxBuildSteps || s.Index < 1 || s.Index > s.Total {
+			return "", "", bad("invalid_build_step", "buildStep needs 1 <= index <= total <= %d", MaxBuildSteps)
+		}
 	}
 	if b.Context != nil && len(b.Context.Digest) > MaxDigestBytes {
 		return "", "", bad("digest_too_large", "context.digest is larger than %d bytes", MaxDigestBytes)

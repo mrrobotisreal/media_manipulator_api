@@ -23,6 +23,8 @@ import (
 //	title_in_region(lower30)                an add_title lowerThird, or text/rect layers with y in the lower 30 %
 //	mentions_range(red)                     a grey_except range named red (or a hue range covering it)
 //	value(set_caption_style, look, a|b)     a string field of the first op with that name equals one of a|b (MM121)
+//	clip_total <= 21                        seconds of timeline the add_clip ops place (sourceOut − sourceIn each;
+//	                                        a clip without an out point counts its in point to 0, an image 5 s) (MM210)
 //	a || b                                  either alternative passes (models may pick another valid route)
 //
 // Every primitive has a unit test on canned ops (checks_test.go).
@@ -42,6 +44,7 @@ func (c Check) String() string { return c.src }
 var (
 	callRe = regexp.MustCompile(`^([a-z_0-9]+)\(([^)]*)\)\s*(?:(<=|>=|==|<|>|≈|~=)\s*(-?[0-9.]+))?$`)
 	cmpRe  = regexp.MustCompile(`^op_count\s*(<=|>=|==|<|>)\s*([0-9]+)$`)
+	clipRe = regexp.MustCompile(`^clip_total\s*(<=|>=|==|<|>)\s*([0-9.]+)$`)
 )
 
 // ParseCheck parses one DSL expression; `a || b` passes when either does.
@@ -76,6 +79,19 @@ func parseOne(src string) (Check, error) {
 		n, _ := strconv.Atoi(m[2])
 		return Check{src, func(ops []map[string]any) (bool, string) {
 			return compare(float64(len(ops)), m[1], float64(n)), fmt.Sprintf("op_count = %d", len(ops))
+		}}, nil
+	}
+	if m := clipRe.FindStringSubmatch(s); m != nil {
+		n, err := strconv.ParseFloat(m[2], 64)
+		if err != nil {
+			return Check{}, fmt.Errorf("op check %q: bad number", src)
+		}
+		return Check{src, func(ops []map[string]any) (bool, string) {
+			total, ok := clipTotal(ops)
+			if !ok {
+				return false, "no add_clip with a length (sourceOut) to add up"
+			}
+			return compare(total, m[1], n), fmt.Sprintf("clip_total = %g", total)
 		}}, nil
 	}
 	m := callRe.FindStringSubmatch(s)
@@ -515,4 +531,21 @@ func latinLanguage(s string) string {
 		}
 	}
 	return best
+}
+
+// clipTotal adds up the timeline seconds the add_clip ops place (MM210): each
+// clip's sourceOut − sourceIn. A clip without sourceOut has an unknown length
+// (the whole file) and makes the total unknowable: false.
+func clipTotal(ops []map[string]any) (float64, bool) {
+	total, n := 0.0, 0
+	for _, o := range opsNamed(ops, "add_clip") {
+		out, ok := asNum(o["sourceOut"])
+		if !ok {
+			return 0, false
+		}
+		in, _ := asNum(o["sourceIn"])
+		total += out - in
+		n++
+	}
+	return total, n > 0
 }
