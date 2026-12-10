@@ -683,7 +683,7 @@
    "EXIF remover",
    "media tools"
   ],
-  "tokens": 226
+  "tokens": 1217
  },
  "pages/how-it-works": {
   "title": "How Media Manipulator Works: Processing, AI and Storage",
@@ -767,7 +767,7 @@
    "slow",
    "service status"
   ],
-  "tokens": 130
+  "tokens": 355
  },
  "pages/terms-of-service": {
   "title": "Terms of Service",
@@ -945,7 +945,7 @@
    "text to speech",
    "clone my voice"
   ],
-  "tokens": 290
+  "tokens": 554
  },
  "recipes/photo/airy-bright": {
   "title": "Light and airy",
