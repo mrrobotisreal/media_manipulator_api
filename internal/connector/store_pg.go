@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -71,8 +72,6 @@ SELECT $1, $2::uuid, $3, $4 WHERE EXISTS (SELECT 1 FROM mm_connector_grants WHER
 VALUES ($1::uuid, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7)`
 
 	// Account deletion (internal/telemetry calls this through DeleteUserGrants).
-	pgDeleteUserGrantsSQL = `DELETE FROM mm_connector_grants WHERE user_id = $1::uuid`
-	pgDeleteUserCallsSQL  = `DELETE FROM mm_connector_calls WHERE user_id = $1::uuid`
 )
 
 func (s *PGStore) SaveSession(ctx context.Context, row SessionRow) error {
@@ -223,37 +222,6 @@ func (s *PGStore) RecordCall(ctx context.Context, row CallRow) error {
 	return err
 }
 
-// DeleteUserData removes every grant (tokens cascade) and call row of a user.
-// Account deletion calls it before the mm_users row goes; the cascade is the
-// backstop. Returns the number of grants removed.
-func DeleteUserData(ctx context.Context, tx pgx.Tx, userID string) (int64, error) {
-	tag, err := tx.Exec(ctx, pgDeleteUserGrantsSQL, userID)
-	if err != nil {
-		return 0, err
-	}
-	if _, err := tx.Exec(ctx, pgDeleteUserCallsSQL, userID); err != nil {
-		return 0, err
-	}
-	return tag.RowsAffected(), nil
-}
-
 func bytesContains(b []byte, s string) bool { return bytes.Contains(b, []byte(s)) }
 
-func isUUID(s string) bool {
-	if len(s) != 36 {
-		return false
-	}
-	for i, r := range s {
-		switch i {
-		case 8, 13, 18, 23:
-			if r != '-' {
-				return false
-			}
-		default:
-			if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F') {
-				return false
-			}
-		}
-	}
-	return true
-}
+func isUUID(s string) bool { return len(s) == 36 && uuid.Validate(s) == nil }

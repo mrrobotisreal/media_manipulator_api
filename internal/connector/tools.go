@@ -129,7 +129,7 @@ func (r *Registry) SendEdits(ctx context.Context, v *assistant.OpsValidator, uid
 		return TabResult{}, err
 	}
 	if err := v.Validate(assistant.SurfaceStudio, ops); err != nil {
-		return TabResult{}, fmt.Errorf("ops do not match the studio op schema: %v", err)
+		return TabResult{}, fmt.Errorf("%w: %v", ErrBadOps, err)
 	}
 	return r.Call(ctx, uid, func(callID string) any {
 		return assistant.EditsEvent{Type: "edits", CallID: callID, Summary: summary, Ops: ops}
@@ -199,12 +199,14 @@ func (s *Server) newServer(owner Owner) *mcp.Server {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
 		InputSchema: addTextSchema,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in addTextInput) (*mcp.CallToolResult, any, error) {
-		ops, summary, err := AddTextOps(s.ops, in.Text, in.StartSeconds, in.DurationSeconds)
+		done, err := s.callGate(ctx, owner, ToolAddText, ScopeEdit)
 		if err != nil {
 			return nil, nil, err
 		}
-		done, err := s.callGate(ctx, owner, ToolAddText, ScopeEdit)
+		ops, summary, err := AddTextOps(s.ops, in.Text, in.StartSeconds, in.DurationSeconds)
 		if err != nil {
+			// Recorded as refused, and the unit is refunded (nothing reached the tab).
+			done("refused", 0, err)
 			return nil, nil, err
 		}
 		res, err := s.reg.SendEdits(ctx, s.ops, owner.UserID, summary, ops)

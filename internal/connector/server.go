@@ -28,7 +28,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -314,11 +313,4 @@ func clipErr(err error) string {
 		return ""
 	}
 	return clip(err.Error(), 300)
-}
-
-// writeJSON is for the few handlers outside gin's JSON helpers.
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

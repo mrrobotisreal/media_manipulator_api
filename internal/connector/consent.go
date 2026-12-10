@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -280,25 +279,4 @@ func (s *Server) RevokeGrant(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"revoked": true})
-}
-
-// ExportGrants lists a user's connected apps for the data export (ticket
-// decision 6): app, permissions, dates. Never a token.
-func ExportGrants(ctx context.Context, st Store, userID string) ([]map[string]any, error) {
-	if st == nil {
-		return nil, errors.New("connector: no store")
-	}
-	rows, err := st.ListGrants(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]map[string]any, 0, len(rows))
-	for _, g := range rows {
-		v := viewOf(g)
-		out = append(out, map[string]any{
-			"app": v.App, "app_name": v.AppName, "client_id": g.ClientID, "redirect_host": v.RedirectHost,
-			"permissions": v.Permissions, "connected_at": v.ConnectedAt, "last_used_at": v.LastUsedAt,
-		})
-	}
-	return out, nil
 }

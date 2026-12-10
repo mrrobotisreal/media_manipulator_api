@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/luikyv/go-oidc/pkg/goidc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/models"
@@ -44,7 +45,7 @@ func (s *Server) MCP(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	owner, user, status := s.authenticateBearer(c.Request.Context(), c.GetHeader("Authorization"))
+	owner, status := s.authenticateBearer(c.Request.Context(), c.GetHeader("Authorization"))
 	switch status {
 	case http.StatusUnauthorized:
 		c.Header("WWW-Authenticate", s.challenge("invalid_token"))
@@ -59,7 +60,6 @@ func (s *Server) MCP(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	_ = user
 	c.Header("Cache-Control", "no-store")
 	req := c.Request.WithContext(context.WithValue(c.Request.Context(), ownerKey{}, owner))
 	s.mcp.ServeHTTP(c.Writer, req)
@@ -81,42 +81,42 @@ func (s *Server) originAllowed(origin string) bool {
 // authenticateBearer checks an access token by its hash: it must exist, be
 // unexpired, belong to a live grant, and be issued for this resource (the
 // audience check). Refresh tokens are not access tokens here.
-func (s *Server) authenticateBearer(ctx context.Context, header string) (Owner, *models.User, int) {
+func (s *Server) authenticateBearer(ctx context.Context, header string) (Owner, int) {
 	raw, ok := strings.CutPrefix(strings.TrimSpace(header), "Bearer ")
 	raw = strings.TrimSpace(raw)
 	if !ok || raw == "" || len(raw) > 300 {
-		return Owner{}, nil, http.StatusUnauthorized
+		return Owner{}, http.StatusUnauthorized
 	}
 	t, err := s.ostore.Token(ctx, raw)
 	if err != nil {
-		if errors.Is(err, ErrNotFound) || strings.Contains(err.Error(), "not found") {
-			return Owner{}, nil, http.StatusUnauthorized
+		if errors.Is(err, goidc.ErrNotFound) || errors.Is(err, ErrNotFound) {
+			return Owner{}, http.StatusUnauthorized
 		}
 		s.log.Warn("connector: token lookup failed", slog.String("error", clipErr(err)))
-		return Owner{}, nil, http.StatusServiceUnavailable
+		return Owner{}, http.StatusServiceUnavailable
 	}
 	if t.RevokedAt != 0 || s.now().Unix() >= int64(t.ExpiresAt) || !containsString(t.Resources, s.resource) {
-		return Owner{}, nil, http.StatusUnauthorized
+		return Owner{}, http.StatusUnauthorized
 	}
 	g, err := s.store.GrantByID(ctx, t.GrantID)
 	if err != nil || g.RevokedAt != nil {
-		return Owner{}, nil, http.StatusUnauthorized
+		return Owner{}, http.StatusUnauthorized
 	}
 	u, err := s.accounts.UserByID(ctx, g.UserID)
 	if err != nil {
-		return Owner{}, nil, http.StatusServiceUnavailable
+		return Owner{}, http.StatusServiceUnavailable
 	}
 	if u == nil {
-		return Owner{}, nil, http.StatusUnauthorized
+		return Owner{}, http.StatusUnauthorized
 	}
 	if !s.allowed(u.Email, u.EmailVerified) {
-		return Owner{}, nil, http.StatusNotFound
+		return Owner{}, http.StatusNotFound
 	}
 	now := s.now()
 	if g.LastUsedAt == nil || now.Sub(*g.LastUsedAt) > time.Minute {
 		_ = s.store.TouchGrant(ctx, g.ID, now)
 	}
-	return Owner{UserID: u.ID, GrantID: g.ID, App: g.App, Scopes: t.Scopes, user: u}, u, http.StatusOK
+	return Owner{UserID: u.ID, GrantID: g.ID, App: g.App, Scopes: t.Scopes, user: u}, http.StatusOK
 }
 
 func containsString(list []string, s string) bool {
@@ -216,7 +216,7 @@ func outcomeOf(err error, res TabResult) string {
 		return "ok"
 	case err == nil:
 		return "refused"
-	case errors.Is(err, ErrTooManyOps) || strings.Contains(err.Error(), "op schema"):
+	case errors.Is(err, ErrTooManyOps) || errors.Is(err, ErrBadOps):
 		return "refused"
 	}
 	return "error"

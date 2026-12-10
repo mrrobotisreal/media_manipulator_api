@@ -229,6 +229,26 @@ func safeFetch(ctx context.Context, u string) ([]byte, error) {
 	return b, nil
 }
 
+// sharedAddressSpace is 100.64.0.0/10 (RFC 6598: carrier-grade NAT, and the
+// Tailscale range the API host itself is on), which net.IP.IsPrivate does not
+// cover.
+var sharedAddressSpace = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
+
+// refuseInternalAddress is the dialer's check on the address it is about to
+// connect to (after DNS, so a name that resolves inside is refused too).
+func refuseInternalAddress(address string) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsUnspecified() || ip.IsMulticast() || sharedAddressSpace.Contains(ip) {
+		return fmt.Errorf("refused address %s", host)
+	}
+	return nil
+}
+
 var safeHTTPClient = &http.Client{
 	Timeout: clientFetchLimit,
 	CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -238,18 +258,7 @@ var safeHTTPClient = &http.Client{
 		Proxy: nil,
 		DialContext: (&net.Dialer{
 			Timeout: clientFetchLimit,
-			Control: func(_, address string, _ syscall.RawConn) error {
-				host, _, err := net.SplitHostPort(address)
-				if err != nil {
-					return err
-				}
-				ip := net.ParseIP(host)
-				if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-					ip.IsUnspecified() || ip.IsMulticast() {
-					return fmt.Errorf("refused address %s", host)
-				}
-				return nil
-			},
+			Control: func(_, address string, _ syscall.RawConn) error { return refuseInternalAddress(address) },
 		}).DialContext,
 		TLSHandshakeTimeout:   clientFetchLimit,
 		ResponseHeaderTimeout: clientFetchLimit,

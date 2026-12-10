@@ -814,6 +814,31 @@ func TestPermissionsAreEnforced(t *testing.T) {
 	}
 }
 
+// An add_text the server refuses before it reaches the tab (bad arguments) is
+// still a recorded call, as refused, and spends nothing.
+func TestRefusedAddTextIsRecordedAndFree(t *testing.T) {
+	rg := newRig(t, rigOpts{})
+	tk := rg.connect("site-op")
+	rg.openTab("site-op", "Project: Demo")
+	cs, err := rg.mcpSession(tk.Access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	before := rg.accounts.count(opUserID)
+	out, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: ToolAddText, Arguments: map[string]any{"text": "   ", "startSeconds": 1}})
+	if err != nil || !out.IsError {
+		t.Fatalf("blank text = %v %+v", err, out)
+	}
+	calls := rg.store.Calls()
+	if len(calls) == 0 || calls[len(calls)-1].Tool != ToolAddText || calls[len(calls)-1].Outcome != "refused" {
+		t.Fatalf("call record = %+v", calls)
+	}
+	if got := rg.accounts.count(opUserID); got != before {
+		t.Fatalf("a refused call spent the allowance: %d -> %d", before, got)
+	}
+}
+
 // Account deletion removes the grants (the mm_users cascade; the memory store
 // mirrors it) and the token stops working.
 func TestAccountDeletionRemovesGrants(t *testing.T) {

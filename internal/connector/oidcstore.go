@@ -41,7 +41,6 @@ const (
 	storeDecision   = "mm_decision" // "approve" | "deny"
 	storeUserID     = "mm_user_id"
 	storeClientName = "mm_client_name"
-	storeEmail      = "mm_email"
 )
 
 // oidcStore adapts Store to go-oidc's manager interfaces. Every secret is

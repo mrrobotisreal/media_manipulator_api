@@ -2,14 +2,13 @@ package connector
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/mrrobotisreal/media_manipulator_api/internal/models"
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/mrrobotisreal/media_manipulator_api/internal/models"
 )
 
 // MaxOpsPerCall is the most ops one edit may carry (ticket decision 6; the
@@ -25,6 +24,8 @@ var (
 	ErrTabTimeout  = errors.New("The Darkroom tab did not answer in time; check that the project is open in Darkroom and try again")
 	ErrTabBusy     = errors.New("The Darkroom tab is still working on earlier calls; try again in a moment")
 	ErrTooManyOps  = fmt.Errorf("an edit may carry at most %d ops", MaxOpsPerCall)
+	// ErrBadOps: an edit did not match the studio op schema (wrapped with the detail).
+	ErrBadOps      = errors.New("ops do not match the studio op schema")
 	ErrUnknownCall = errors.New("unknown or finished call")
 )
 
@@ -107,21 +108,13 @@ func NewRegistry(timeout time.Duration) *Registry {
 	}
 }
 
-func randomID(n int) string {
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		panic(err) // crypto/rand never fails on a supported platform
-	}
-	return base64.RawURLEncoding.EncodeToString(b)
-}
-
 // LinkTab registers a tab for (owner, project). One tab per project: an
 // earlier link on the same project is closed as replaced.
 func (r *Registry) LinkTab(uid, projectID string) *Link {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.seq++
-	l := &Link{ID: randomID(12), ProjectID: projectID, LinkedAt: r.now().UTC(), owner: uid, seq: r.seq,
+	l := &Link{ID: randomSecret(12), ProjectID: projectID, LinkedAt: r.now().UTC(), owner: uid, seq: r.seq,
 		events: make(chan any, 8), gone: make(chan struct{})}
 	byProject := r.links[uid]
 	if byProject == nil {
@@ -184,7 +177,7 @@ func (r *Registry) Call(ctx context.Context, uid string, build func(callID strin
 		r.mu.Unlock()
 		return TabResult{}, ErrNoTab
 	}
-	callID := randomID(12)
+	callID := randomSecret(12)
 	p := &pendingCall{owner: uid, linkID: l.ID, ch: make(chan TabResult, 1)}
 	r.calls[callID] = p
 	r.mu.Unlock()

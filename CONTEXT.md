@@ -297,7 +297,7 @@ _Avoid_: "integration", "plugin", "agent" for the app itself (the agent is the A
 
 **Grant** (MM208):
 One account's consent to one AI app (`mm_connector_grants`): the app, its client ID, the redirect host, the permissions, connected and last-used times. It holds the hashes of the current auth code and refresh token; its access tokens are rows of `mm_connector_tokens`. Disconnect revokes the grant and deletes its tokens; account deletion cascades it. Shown in Account → **Connected apps**.
-_Avoid_: "session" (a session is the sign-in in progress, `mm_connector_sessions`), "client" for the grant.
+_Avoid_: "session" (a session is the sign-in in progress, `mm_connector_sessions`), "client" for the grant, and a bare "grant" where a **tier grant** (`mm_tier_grants`, an operator giving an account a plan) could be meant: say "connector grant" there.
 
 **Permission** (MM208):
 One of three OAuth scopes a grant holds: `darkroom:read` (see the open project), `darkroom:edit` (change it, one undo step per call), `tools:run` (run media tools). Every tool checks its permission on each call.
