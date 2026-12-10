@@ -13,7 +13,8 @@
 // code point at every depth.
 //
 // Refusals (all errors wrap ErrInvalidDoc and are *ValidationError): unknown
-// version, unknown layer type, unknown mask kind, bad ids, duplicate ids,
+// version, unknown layer type, unknown content kind (MM221), a layer with both
+// kind and type, unknown mask kind, bad ids, duplicate ids,
 // non-increasing curve points, oversize brush PNGs, too many layers or mask
 // components, oversize LUTs, wrong JSON types, documents over MaxDocBytes.
 package photo
@@ -33,6 +34,7 @@ type Limits struct {
 	MaxLutBytes       int // length of one lut layer's cube text
 	MaxLutSize        int // LUT_3D_SIZE
 	MaxCurvePoints    int // per curve channel
+	MaxContentLayers  int // MM221: content (text) layers per doc; the per-plan cap is the handler's
 }
 
 // DefaultLimits returns the production limits (== photoTypes.ts PHOTO_MAX_*).
@@ -46,6 +48,7 @@ func DefaultLimits() Limits {
 		MaxLutBytes:       1 << 20,
 		MaxLutSize:        65,
 		MaxCurvePoints:    16,
+		MaxContentLayers:  MaxContentLayers,
 	}
 }
 
@@ -74,6 +77,9 @@ func (l Limits) withDefaults() Limits {
 	}
 	if l.MaxCurvePoints <= 0 {
 		l.MaxCurvePoints = d.MaxCurvePoints
+	}
+	if l.MaxContentLayers <= 0 || l.MaxContentLayers > d.MaxContentLayers {
+		l.MaxContentLayers = d.MaxContentLayers
 	}
 	return l
 }

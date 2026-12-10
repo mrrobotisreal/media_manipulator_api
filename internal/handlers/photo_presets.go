@@ -156,16 +156,17 @@ func (h *PhotoHandler) sanitizePresetLayers(c *gin.Context, raw []byte) ([]byte,
 		return nil, false
 	}
 	if err != nil {
-		var ve *photo.ValidationError
-		if errors.As(err, &ve) {
-			status := http.StatusUnprocessableEntity
-			if ve.Code == photo.CodeTooLarge {
-				status = http.StatusRequestEntityTooLarge
-			}
-			c.JSON(status, gin.H{"error": "photo_preset_invalid", "code": ve.Code, "path": ve.Path, "message": ve.Message})
-			return nil, false
-		}
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "photo_preset_invalid"})
+		h.writeDocError(c, "photo_preset_invalid", err)
+		return nil, false
+	}
+	// MM221: a preset may carry text layers as they are; the same plan cap and
+	// outline check as a doc.
+	wrapped := append(append([]byte(`{"layers":`), out...), '}')
+	if !h.contentWithinPlan(c, photo.ContentLayerCount(wrapped)) {
+		return nil, false
+	}
+	if err := h.checkOutlines(wrapped); err != nil {
+		h.writeDocError(c, "photo_preset_invalid", err)
 		return nil, false
 	}
 	return out, true

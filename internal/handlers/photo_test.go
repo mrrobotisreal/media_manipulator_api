@@ -720,10 +720,10 @@ func TestPhotoRoutesFilesAllowListAndTraversal(t *testing.T) {
 func TestPhotoRoutesCapabilitiesPerTier(t *testing.T) {
 	e := newPhotoEnv(t)
 	for user, want := range map[string]map[string]any{
-		"":        {"tier": "anonymous", "maxMegapixels": 12.0, "photoProjects": 0.0, "photoBatch": 0.0},
-		"free":    {"tier": "free", "maxMegapixels": 12.0, "photoProjects": 5.0, "photoBatch": 3.0},
-		"premium": {"tier": "premium", "maxMegapixels": 120.0, "photoProjects": 50.0, "photoBatch": 10.0},
-		"pro":     {"tier": "pro", "maxMegapixels": 120.0, "photoProjects": -1.0, "photoBatch": 25.0},
+		"":        {"tier": "anonymous", "maxMegapixels": 12.0, "photoProjects": 0.0, "photoBatch": 0.0, "photoContentLayers": 8.0},
+		"free":    {"tier": "free", "maxMegapixels": 12.0, "photoProjects": 5.0, "photoBatch": 3.0, "photoContentLayers": 8.0},
+		"premium": {"tier": "premium", "maxMegapixels": 120.0, "photoProjects": 50.0, "photoBatch": 10.0, "photoContentLayers": 32.0},
+		"pro":     {"tier": "pro", "maxMegapixels": 120.0, "photoProjects": -1.0, "photoBatch": 25.0, "photoContentLayers": 32.0},
 	} {
 		w := e.do("GET", "/api/photo/capabilities", user, nil, nil)
 		got := decode(t, w)
