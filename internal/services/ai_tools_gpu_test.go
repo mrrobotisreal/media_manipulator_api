@@ -59,12 +59,34 @@ func (r *aiGPURecorder) run(_ context.Context, label string, env []string, name 
 		dir := argAfter(args, "--output-dir")
 		_ = os.WriteFile(filepath.Join(dir, "input_48k_mono_DeepFilterNet3.wav"), []byte("wav"), 0o644)
 	case "demucs":
-		dir := filepath.Join(argAfter(args, "-o"), "htdemucs", "in")
+		// Demucs writes <-o>/<model>/<track>/: two files with --two-stems,
+		// else one per source the model has (MM201).
+		dir := filepath.Join(argAfter(args, "-o"), argAfter(args, "-n"), "in")
 		_ = os.MkdirAll(dir, 0o755)
-		_ = os.WriteFile(filepath.Join(dir, AIAudioDemucsTrackVocals), []byte("wav"), 0o644)
-		_ = os.WriteFile(filepath.Join(dir, AIAudioDemucsTrackNoVox), []byte("wav"), 0o644)
+		files := []string{AIAudioDemucsTrackVocals, AIAudioDemucsTrackNoVox}
+		if !containsArg(args, "--two-stems=vocals") {
+			files = []string{AIAudioDemucsTrackVocals, "drums.wav", "bass.wav", "other.wav"}
+			if strings.Contains(argAfter(args, "-n"), "6s") {
+				files = append(files, "guitar.wav", "piano.wav")
+			}
+		}
+		for _, f := range files {
+			_ = os.WriteFile(filepath.Join(dir, f), []byte("wav"), 0o644)
+		}
+	case "ffmpeg encode stem":
+		// The encode's output is its last argument.
+		_ = os.WriteFile(args[len(args)-1], []byte("stem"), 0o644)
 	}
 	return nil
+}
+
+func containsArg(args []string, want string) bool {
+	for _, a := range args {
+		if a == want {
+			return true
+		}
+	}
+	return false
 }
 
 func argAfter(args []string, flag string) string {
@@ -129,6 +151,8 @@ func newAITestService(t *testing.T, cuda, vulkan, rife int) (*AIService, *aiGPUR
 		AIRIFEGPU:                   rife,
 		DeepFilterBin:               "deepFilter",
 		DemucsBin:                   "demucs",
+		DemucsModel:                 "htdemucs",
+		Demucs6SModel:               "htdemucs_6s",
 		VisionPython:                "python",
 		FacePrivacyScript:           "face_privacy.py",
 		TextRedactScript:            "redact.py",

@@ -226,6 +226,10 @@ _Avoid_: "job" (a job is the user's work; a burst run is one attempt to run it r
 **Burst profile** (MM124):
 A row of the table in `internal/burst/profiles.go`, keyed by scheduler `Kind`: worker family, minimum GPU memory, ordered instance-type candidates, disk, prewarm files, seed hold-time and remote timeout. Rows marked `Never` (face detect, Aperture interactive, analysis) are explicit so a new GPU tool cannot silently become burstable; a test fails when a `GPURequest` Kind has no row.
 
+**Stem split** (MM201):
+The `split_stems` AI audio operation behind the vocal remover's "Split into stems" mode: one Demucs run returns a ZIP (`<name>_stems.zip`) of 2 (vocals, instrumental), 4 (vocals, drums, bass, other) or 6 (plus guitar and piano) stems, each in the format `ResolveStemFormat` gives. One `ai_ops` whatever the count. Six runs `AI_DEMUCS_6S_MODEL` and is accepted only while `AI_DEMUCS_6S_ENABLED` is on (reported as `stems6` by `GET /api/features`); it schedules as kind `demucs[6s]`, a Never burst row until the audio image copies its weights. 2 and 4 schedule as `demucs`.
+_Avoid_: "multitrack" (that is Darkroom's timeline); "4 jobs" (it is one run and one allowance).
+
 **Worker family** (MM124):
 Which AMI holds a profile's runtime: `image`, `audio`, `video`, `restore`, `ollama`, `voices` (design §9). `BURST_AMIS` maps `family:arch` to an AMI id.
 
