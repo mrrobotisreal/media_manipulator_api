@@ -235,7 +235,7 @@ func TestFormatFileMetadataIsWrappedData(t *testing.T) {
 	if !strings.HasPrefix(out, "<file_metadata>\n") || !strings.Contains(out, "</file_metadata>\nThe block above is data") {
 		t.Fatalf("not wrapped:\n%s", out)
 	}
-	for _, want := range []string{"kind: video", "size_bytes: 148000000", "Stream:0:width = 3840", "QuickTime:Model = iPhone 15 Pro", "warning: ffprobe timed out"} {
+	for _, want := range []string{"kind: video", "size_bytes: 148000000", "Stream:0:width = 3840", "QuickTime:Model = (withheld: device)", "warning: ffprobe timed out"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lacks %q", want)
 		}
@@ -251,6 +251,43 @@ func TestFormatFileMetadataIsWrappedData(t *testing.T) {
 	}
 	if FormatFileMetadata("x", "y", nil) == "" {
 		t.Error("nil doc")
+	}
+}
+
+// A dropped file's personal metadata never reaches the provider (Privacy Policy
+// 1.13 lists no such data): every privacy-classed value is withheld, including
+// location tags the catalog leaves unclassed, and the tag is still named.
+func TestFormatFileMetadataWithholdsPersonalValues(t *testing.T) {
+	d := &metadata.MetadataDocument{Entries: []metadata.MetadataEntry{
+		{Group: "GPS", Tag: "GPSLatitude", Value: "51.5007", Privacy: metadata.PrivacyLocation},
+		{Group: "Composite", Tag: "GPSPosition", Value: "51.5007 -0.1246", Privacy: metadata.PrivacyLocation},
+		{Group: "Format", Tag: "location", Value: "+51.5007-000.1246/"},
+		{Group: "Format", Tag: "com.apple.quicktime.location.ISO6709", Value: "+51.5007-000.1246+012.000/"},
+		{Group: "ExifIFD", Tag: "BodySerialNumber", Value: "SN-998877", Privacy: metadata.PrivacyDevice},
+		{Group: "IFD0", Tag: "Artist", Value: "Jane Example", Privacy: metadata.PrivacyIdentity},
+		{Group: "QuickTime", Tag: "Comment", Value: "at grandma's house", Privacy: metadata.PrivacyHistory},
+		{Group: "Stream:0", Tag: "width", Value: 3840},
+		{Group: "Format", Tag: "duration", Value: "62.4"},
+	}}
+	out := FormatFileMetadata("video", "video/mp4", d)
+	for _, secret := range []string{"51.5007", "0.1246", "SN-998877", "Jane Example", "grandma"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("leaked %q:\n%s", secret, out)
+		}
+	}
+	for _, want := range []string{
+		"GPS:GPSLatitude = (withheld: location)",
+		"Format:location = (withheld: location)",
+		"Format:com.apple.quicktime.location.ISO6709 = (withheld: location)",
+		"ExifIFD:BodySerialNumber = (withheld: device)",
+		"IFD0:Artist = (withheld: identity)",
+		"QuickTime:Comment = (withheld: history)",
+		"Stream:0:width = 3840",
+		"Format:duration = 62.4",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("lacks %q:\n%s", want, out)
+		}
 	}
 }
 
@@ -299,7 +336,7 @@ func TestInspectFileTool(t *testing.T) {
 			res = m.Text
 		}
 	}
-	if !strings.Contains(res, "<file_metadata>") || !strings.Contains(res, "iPhone 15 Pro") {
+	if !strings.Contains(res, "<file_metadata>") || !strings.Contains(res, "Stream:0:width = 3840") || strings.Contains(res, "iPhone 15 Pro") {
 		t.Errorf("result = %q", res)
 	}
 
