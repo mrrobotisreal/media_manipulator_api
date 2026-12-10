@@ -96,7 +96,7 @@ func (o *oidcStore) GrantByAuthCode(ctx context.Context, code string) (*goidc.Gr
 	}
 	row, err := o.s.GrantByCodeHash(ctx, HashSecret(code))
 	if err != nil {
-		return nil, notFound(err)
+		return nil, oidcNotFound(err)
 	}
 	g, err := grantFromRow(row)
 	if err != nil {
@@ -126,7 +126,7 @@ func (o *oidcStore) SaveGrant(ctx context.Context, g *goidc.Grant) error {
 func (o *oidcStore) Grant(ctx context.Context, id string) (*goidc.Grant, error) {
 	row, err := o.s.GrantByID(ctx, id)
 	if err != nil {
-		return nil, notFound(err)
+		return nil, oidcNotFound(err)
 	}
 	return grantFromRow(row)
 }
@@ -137,7 +137,7 @@ func (o *oidcStore) GrantByRefreshToken(ctx context.Context, tkn string) (*goidc
 	}
 	row, err := o.s.GrantByRefreshHash(ctx, HashSecret(tkn))
 	if err != nil {
-		return nil, notFound(err)
+		return nil, oidcNotFound(err)
 	}
 	g, err := grantFromRow(row)
 	if err != nil {
@@ -165,7 +165,7 @@ func (o *oidcStore) Token(ctx context.Context, id string) (*goidc.Token, error) 
 	}
 	row, err := o.s.TokenByHash(ctx, HashSecret(id))
 	if err != nil {
-		return nil, notFound(err)
+		return nil, oidcNotFound(err)
 	}
 	var t goidc.Token
 	if err := json.Unmarshal(row.Data, &t); err != nil {
@@ -199,7 +199,7 @@ func (o *oidcStore) DeleteClient(context.Context, string) error {
 
 // ── conversions ──────────────────────────────────────────────────────────────
 
-func notFound(err error) error {
+func oidcNotFound(err error) error {
 	if errors.Is(err, ErrNotFound) {
 		return goidc.ErrNotFound
 	}
