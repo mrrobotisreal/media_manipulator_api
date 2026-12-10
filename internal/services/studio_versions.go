@@ -72,6 +72,8 @@ type StudioVersionSnapshot struct {
 	CaptionsEnabled *bool
 	Audio           *models.StudioAudioConfig
 	Markers         []models.StudioMarker
+	// MM198
+	TranscriptFingerprint string
 }
 
 // CreateVersion checkpoints the project's current state. After inserting an
@@ -164,6 +166,7 @@ func parseVersionBodies(snap *StudioVersionSnapshot, tracks, captions []byte) er
 		snap.CaptionsEnabled = sc.Enabled
 		snap.Audio = sc.Audio
 		snap.Markers = sc.Markers
+		snap.TranscriptFingerprint = sc.TranscriptFingerprint
 	}
 	if snap.Captions == nil {
 		snap.Captions = []models.StudioCaptionCue{}

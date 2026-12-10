@@ -15,5 +15,5 @@ parameters' root (`applyEditsParameters`).
 | File | Ticket | Ops |
 |---|---|---|
 | `photo.json` | MM108 | `add_layer`, `update_layer`, `remove_layer`, `move_layer`, `grey_except`, `set_mask`, `apply_preset`, `auto_tone`, `set_geometry` |
-| `studio.json` | MM109 | `split`, `trim`, `move_clip`, `delete_clip`, `set_transition`, `grade`, `apply_look`, `set_transform`, `set_keyframes`, `add_title`, `set_speed`, `freeze_frame`, `audio_preset`, `set_ducking`, `set_volume`, `add_marker`, `set_caption_style`, `set_canvas` |
+| `studio.json` | MM109 | `split`, `trim`, `move_clip`, `delete_clip`, `set_transition`, `grade`, `apply_look`, `set_transform`, `set_keyframes`, `add_title`, `set_speed`, `freeze_frame`, `audio_preset`, `set_ducking`, `set_volume`, `add_marker`, `set_caption_style`, `set_caption_words` (MM122), `set_canvas`, `ripple_delete_range` (MM198; `endSeconds` after `startSeconds` is checked in Go by `opRefinements`, as the UI's `refinementProblems` does) |
 | `vector.json` | MM110 | — |

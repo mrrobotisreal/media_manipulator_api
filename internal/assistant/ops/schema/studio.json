@@ -882,6 +882,30 @@
           "aspect"
         ],
         "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "ripple_delete_range"
+          },
+          "reason": {
+            "$ref": "#/$defs/reason"
+          },
+          "startSeconds": {
+            "$ref": "#/$defs/time"
+          },
+          "endSeconds": {
+            "$ref": "#/$defs/time"
+          }
+        },
+        "required": [
+          "op",
+          "startSeconds",
+          "endSeconds"
+        ],
+        "additionalProperties": false
       }
     ]
   },
