@@ -12,6 +12,123 @@ How Media Manipulator processes files: format conversion, AI transcription and s
 
 ## Details
 
+How Media Manipulator Works
+Media Manipulator is a browser-based studio for converting, editing, transcribing and AI-processing audio, video and image files. Your files are processed on servers we run ourselves, including a GPU server for the AI tools, and the converter tools never send them to a third-party AI provider. This page follows one job from the moment you pick a file to the moment it is deleted, so you know where your file is at every step.
+The Conversion Process
+Upload
+Drag a file into the upload zone or click to browse. We support common image, video, and audio formats up to your plan's size limit.
+Configure
+Pick the output format, quality, dimensions, filters, metadata behavior, or an AI operation such as face blur, background removal, or vocal isolation.
+Convert
+Our servers process the file with FFmpeg, ImageMagick, or local AI tooling on a dedicated GPU. Job progress streams back to your browser in real time.
+Download
+Preview the result, then download it. Files are kept 24 hours for guests; with a free account you choose 24 hours to 2 years.
+What you can do with Media Manipulator
+Image Tools
+Convert between JPG, PNG, WebP, and GIF
+Resize, crop, and rotate
+Apply filters (grayscale, sepia, blur, sharpen, vintage, sketch, and more)
+Add custom text overlays with positioning and stroke
+Inspect, keep, strip, or rewrite EXIF / IPTC / XMP metadata
+Remove or replace GPS location and capture-direction fields
+Video Tools
+Convert to MP4, WebM, AVI, MOV, MKV, ProRes, and more
+Convert video to an optimized animated GIF (ffmpeg + gifsicle)
+Trim, resize, and adjust playback speed
+Color correction: brightness, contrast, saturation, hue, gamma
+Motion blur, unsharp mask, noise, artistic filters
+Rotation, flips, padding, and stabilization
+Frame rate conversion and HDR/colorspace controls
+Audio Tools
+Convert between MP3, WAV, AAC, OGG, FLAC, ALAC, Opus, AC3
+Trim, fade in/out, normalize, and amplify
+EQ presets, stereo width, pan, balance, mono conversion
+Reverb, delay, chorus, flanger, tremolo, vibrato
+Noise reduction, de-hum, declip, silence removal
+Pitch shifting, time stretching, spatial audio
+AI-Assisted Tools (Local, GPU-Accelerated)
+Media Manipulator runs every AI operation of the converter tools locally on our own GPU server. Your files are never sent to a third-party AI provider by those tools; the one exception in the whole site is Medi, the assistant, described further down. Each conversion job runs one AI operation; standard editing options are skipped for that job so the AI tool can focus on a clean output.
+AI Image Tools
+Face Blur / Pixelate / Black Box — automatic face detection with three privacy styles.
+Remove Background — cuts out the subject with BiRefNet, ISNet, or U2Net models, as a transparent PNG or WebP, or a JPG on white or black.
+AI Upscale — Real-ESRGAN 2x or 4x using photo or anime-tuned models.
+Redact Text / PII — OCR-based redaction with blackbox, blur, or pixelate styles.
+Remove Object — draw rectangles over unwanted objects and LaMa inpainting (simple-lama-inpainting) reconstructs the background.
+AI Audio Tools
+Clean Voice — DeepFilterNet denoise + presence/loudness/limiter polish for spoken voice.
+Remove Background Noise — DeepFilterNet denoise without the broadcast polish chain.
+Isolate Vocals — Demucs htdemucs vocal stem, exported as a lossless WAV by default.
+Remove Vocals / Karaoke — Demucs instrumental stem, also lossless WAV by default.
+Transcription
+Upload a video or audio file and switch the right-hand panel to Transcribe. Our GPU server runs whisper-ctranslate2 to produce a transcript in your chosen format:
+VTT — time-coded captions for video players and accessibility tools.
+Plain text — continuous transcript suitable for reading or further editing.
+Structured JSON — segmented transcript with timing data for downstream pipelines.
+A summary and content-safety review run automatically once the transcript is ready, so you can scan long recordings quickly.
+What happens to your file
+Every upload travels to us over an encrypted HTTPS connection, and uploads can be checked by our automatic content-safety scan. What happens next depends on the tool: some editors do most of their work in your browser, and only Medi, the assistant, uses an outside AI service.
+- Converter tools (Image, video, audio, PDF and metadata). What is uploaded: The file you choose. Where the work runs: Our own servers, with tools such as FFmpeg and ImageMagick. Who else receives anything: No AI company. Videos are stored in Amazon S3, run by Amazon Web Services. When it is deleted: Guests: after 24 hours. Signed in: after the time you choose. The metadata viewer deletes its copy as soon as the report is ready.
+- AI tools (Background removal, upscaling, face blur, object removal, vocals, noise and restoration). What is uploaded: The file you choose. Where the work runs: Our own GPU server, with open models we host, such as Real-ESRGAN, rembg, LaMa and Demucs. Who else receives anything: No AI company. Videos are stored in Amazon S3. When it is deleted: Guests: after 24 hours. Signed in: after the time you choose.
+- Transcription and summaries (Including caption translation). What is uploaded: The video or audio file. Where the work runs: Our own GPU server. Whisper writes the transcript; the summary, the safety review and caption translation use language models we run with Ollama. Who else receives anything: No AI company receives the file, the transcript or the summary. Videos are stored in Amazon S3. When it is deleted: Transcripts and summaries are results like any other. Guests: after 24 hours. Signed in: after the time you choose.
+- Voice tools (Voice cloning, designer and changer). What is uploaded: Your recording and the text you want spoken. Where the work runs: Our own GPU server, with Chatterbox and Qwen3-TTS. Who else receives anything: No AI company, and your voice is never used to train a model. Saved voices are stored in Amazon S3. When it is deleted: Recordings and generated speech: like any other file. A saved voice follows the time you choose, and deleting it removes its recording straight away.
+- Darkroom (Video editor). What is uploaded: The media you add to a project. Where the work runs: Editing and the preview run in your browser; preview copies, exports and AI steps are made on our servers. Who else receives anything: No AI company, unless you ask Medi (last row). Media and projects are stored in Amazon S3. When it is deleted: Guests: after 24 hours. Signed in: projects and their media follow the time you choose.
+- Aperture (Photo editor). What is uploaded: The photo, only when you export, select a subject or heal spots with AI, apply your edits to more photos, or save a project to your account. Where the work runs: Adjustments and the preview run in your browser; exports run on our servers, subject selection and healing on our own GPU server. Who else receives anything: No other company receives your photos, unless you ask Medi (last row). When it is deleted: Without an account the photo stays in your browser, and the upload for an export or AI step is kept 24 hours. Signed in: exports and saved projects follow the time you choose.
+- Motion (SVG animation editor). What is uploaded: Nothing, unless you save a project to your account. Where the work runs: In your browser, exports included. Our server only counts each export (its format, output height, frame rate and length) to apply the daily allowance. Who else receives anything: Nobody, unless you ask Medi (last row). A saved project is stored on our servers and in Amazon S3. When it is deleted: Without an account, projects stay in your browser. Saved projects follow the time you choose.
+- Medi (The assistant). What is uploaded: What you type and the page you are on; in an editor, a short summary of your project and, when an edit needs it, a small preview image. Where the work runs: Anthropic's Claude models, reached through OpenRouter. Only Anthropic, with no fallback to other providers. Who else receives anything: OpenRouter and Anthropic. Medi does not send them your original files. When it is deleted: Signed in: conversations follow the time you choose. Not signed in: not stored. We never store preview images. What Anthropic keeps is described in the Privacy Policy.
+Our hosting and network providers carry every upload on its way to our servers.
+Our own GPU server
+The media tools run on servers we operate ourselves, including a GPU server for the AI work, with open models we host: Whisper, Real-ESRGAN, rembg, LaMa, Demucs, Chatterbox, Qwen3-TTS and language models served through Ollama. For the media tools, no third-party AI provider receives your file, and we never use your files to train a model. Medi is the one exception on the site, and its row above says exactly what it sends.
+When files are deleted
+Without an account, files are deleted 24 hours after they were created. Signed in, you choose anything from 24 hours to 2 years, the same on every plan, and you can delete a file, all your files or your account sooner. An automatic cleanup removes expired files a short time after the period ends. We keep no backups of media, so a deleted file cannot be recovered. The only exception is material the law requires us to keep or report, such as suspected illegal content.
+What Medi sends
+Medi is the one feature that uses an outside AI service. Your message, the page you are on and, in an editor, a short summary of your project and a small preview image when an edit needs it go through OpenRouter to Anthropic's Claude models. We set every request to go only to Anthropic, with no fallback to other providers and with providers that collect user data excluded. Medi does not send your original files.
+The Privacy Policy has the full details.
+Where to next?
+Ready to try a specific tool? Step-by-step walkthroughs for each conversion type live in our tutorials, and the pricing page lists what every plan includes.
+Browse Tutorials
+Start Converting
+See plans and limits
+Check service status
+Read the Privacy Policy
+One job, from upload to deletion
+Every converter tool, from a one-click image resize to an AI vocal remover, follows the same path. Knowing the path explains why some jobs finish in a second, why others wait, and what happens to your file afterwards.
+1. You choose a file and settings
+Everything starts in your browser. You pick a tool, drop in a file and choose the options. Before anything is sent, the page checks the file's type against what the tool accepts and checks its size and length against the limits of your plan. Those limits come from our plan table rather than from this page, so they are always current: see the pricing page for the numbers. The editors (Aperture, Motion and Darkroom) do much of their work in your browser as well, and upload a file only when you export, use a server-side AI step or save a project to your account.
+2. The upload and the first checks
+The file travels to our API over an encrypted HTTPS connection. Visitors without an account are recognised by anonymous device and visit identifiers, which we need only to enforce free-tier limits and block abuse. Before work starts, the server checks the file again and checks your daily allowance, and our automatic content-safety scan looks for abusive or illegal material. A job spends one unit of that allowance: an everyday operation for standard tools, an AI operation for AI tools. If the job is refused or later fails, the unit is given back.
+3. The job queue
+Accepted work becomes a job with its own identifier and a status that moves from pending to processing and then to completed or failed. Everyday jobs start quickly. AI jobs share a GPU, so they take their turn in a queue, and paid plans go to the front of that line. A free job that has waited a long time is moved up, so it is never left behind. You can see how busy the AI queue is on the status page.
+4. Processing on our servers
+Standard conversions run on FFmpeg and ImageMagick. AI operations run on open models that we host on our own GPU server: Whisper for transcription, Real-ESRGAN for upscaling, rembg and LaMa for background and object removal, Demucs for vocals and DeepFilterNet for noise. While the job runs, the server streams updates to your browser, so the progress bar is the real status of the job. If the connection drops and reconnects, the first message you get is a snapshot of the job's current state, so nothing is lost.
+5. The result viewer
+A finished job opens in the result viewer, which previews each kind of output in its own way: images with zoom, a transparency grid and a before-and-after comparison; video and audio in a player, with a waveform for audio; transcripts with search and copy; captions, PDFs, archives and streaming packages with their own views. The viewer shows when the result will be kept until. Download it as often as you like: downloading again never re-runs or charges the job. Where a result can be shared, you can create a link to it. A result can have a handful of live links at a time, each expires by itself (three days by default), and you can revoke all of them at once.
+6. Retention
+Files and results are kept for the retention period that applies to you. Visitors without an account get 24 hours. If you are signed in you choose anything from 24 hours to 2 years, on every plan, and the default is 6 months. The period is counted from when each file was created, and changing it also applies to your existing files, so choosing a shorter period can delete older files soon afterwards. You can keep one result longer from your History.
+7. Deletion
+When the retention period ends, the file and its result are deleted from our active systems. You can delete sooner: one result at a time, all of your files at once, or your whole account, which also removes your projects and saved voices. Visitors without an account can delete their own results during the session in which they were made. Once a file is deleted, by you or by the clock, we cannot get it back. The data export in your account is a ZIP of your history, projects and account details, and it deliberately does not contain the media files, so download anything you want to keep before it expires.
+When something goes wrong
+Most problems fall into one of four groups, and each has a predictable outcome.
+A job fails while processing. Its status becomes failed, the page shows the reason, and the allowance unit it used is returned. Try different settings, for example a lower resolution or a smaller file, and run it again.
+A file is refused before work starts: the type is not accepted, it is over your plan's size or length limit, or it failed the safety scan. Nothing is processed and the unit is not kept.
+The page cannot reach the status service. The status page then says Status unavailable instead of Down, because your browser failing to reach the service does not prove the tools are down. It tries again every few seconds.
+You are over your daily allowance. The tool tells you, and the allowance comes back the next day. The pricing page shows what each plan includes.
+Where Medi fits in
+Medi, the assistant, is the one feature that uses an outside AI service: your message, the page you are on and, in an editor, a short summary of your project go through OpenRouter to Anthropic's Claude models, and the original media files do not. Medi only prepares things. When it prepares a converter job, the job enters the path above at step 1, as a confirmation card, and nothing starts until you press the button. The Privacy Policy, section 1.13, describes exactly what Medi sends and stores.
+What each tool sends, row by row
+Questions about how it works
+Why did my job wait?
+AI jobs share one GPU and take turns. Paid plans go to the front of the queue, and a free job that has waited long enough is promoted so it is not left behind. The status page shows how many AI jobs are running and waiting right now.
+Does the job keep running if I close the tab?
+A job that has started runs on our server, not inside your browser tab. When it finishes, the result appears in the Recent list of the same browser and, if you are signed in, in your History, until its retention period ends.
+Is my file sent to an AI company?
+Not by the converter tools. Their AI operations use open models that run on our own GPU server, and the Privacy Policy lists them. The exception is Medi, the assistant, which sends your messages and, if you allow it, a small preview image to its AI provider; it never sends the original files.
+Why is there a daily allowance?
+The GPU is a shared resource, and everyday and AI operations cost very different amounts of it. A daily allowance keeps the tools usable for everyone and stops a single visitor from filling the queue. A job that fails gives its unit back.
+What is different for guests and for signed-in users?
+Guests get 24-hour retention and a Recent list that lasts the same time. A free account lets you choose the retention period, keeps a History, and saves projects. Plans differ in allowances and limits, which the pricing page lists.
+Who can see my results?
+Only you, unless you create a share link, in which case anyone who has the link can open that one result until the link expires or you revoke it. Our automatic safety scan looks for abusive or illegal material, as the Privacy Policy explains.
+
 ## Search keywords
 
 `how-it-works`, `how it works`, `process`, `servers`, `GPU`, `privacy`, `how media conversion works`, `AI transcription`, `temporary file storage`, `metadata removal`, `file processing`
