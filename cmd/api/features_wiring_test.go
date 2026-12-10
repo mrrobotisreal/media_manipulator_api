@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -157,5 +158,20 @@ func TestFeaturesConnectorFollowsTheSwitch(t *testing.T) {
 	cfg.Connector.Public = false
 	if publicFeatures(cfg).Connector {
 		t.Fatal("operators-only must report connector: false")
+	}
+}
+
+// MM209: the Darkroom tab sends its project's name in X-MM-Project-Name (for
+// list_projects), so the site's CORS preflight must allow it.
+func TestCORSAllowsTheProjectNameHeader(t *testing.T) {
+	r := featuresRouter(t, config.Load(), nil)
+	req := httptest.NewRequest(http.MethodOptions, "/api/connector/link?projectId=p1", nil)
+	req.Header.Set("Origin", "https://media-manipulator.com")
+	req.Header.Set("Access-Control-Request-Method", "GET")
+	req.Header.Set("Access-Control-Request-Headers", "authorization,x-mm-project-name")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if allowed := strings.ToLower(w.Header().Get("Access-Control-Allow-Headers")); !strings.Contains(allowed, "x-mm-project-name") {
+		t.Fatalf("CORS preflight must allow X-MM-Project-Name, got %q (status %d)", allowed, w.Code)
 	}
 }
