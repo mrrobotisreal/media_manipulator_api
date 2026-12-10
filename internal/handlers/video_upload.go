@@ -165,9 +165,16 @@ func (h *ConversionHandler) CompleteVideoUpload(c *gin.Context) {
 	// length cap (and the deployment's resolution caps) apply on this route
 	// exactly as on /api/upload, and the video's length is known before any
 	// encoding starts. Refused before the job exists: the 4xx refunds the unit.
-	if rejection := overLimit(c, h.cfg, probeUpload(ctx, h.cfg, fileType, incomingPath)); rejection != nil {
+	report := probeUpload(ctx, h.cfg, fileType, incomingPath)
+	if rejection := overLimit(c, h.cfg, report); rejection != nil {
 		discardStaged(incomingPath)
 		c.JSON(rejection.HTTPStatus, gin.H{"error": rejection.UserMessage, "reason": rejection.Reason})
+		return
+	}
+	// MM185: a target size too small for this video's length is refused now,
+	// with the smallest size that would work, not after an encode.
+	if refuseTarget(c, fileType, req.Options, report) != "" {
+		discardStaged(incomingPath)
 		return
 	}
 

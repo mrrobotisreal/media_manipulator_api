@@ -264,10 +264,17 @@ func (h *ConversionHandler) UploadFile(c *gin.Context) {
 	h.writeOriginalMetadata(ctx, job.ID, uploadPath, fileType, fileHeader.Filename, mimeType, jobOutputDir)
 
 	// Duration and resolution caps.
-	if rejection := rejectOverLimit(ctx, c, h.cfg, fileType, uploadPath); rejection != nil {
+	report := probeUpload(ctx, h.cfg, fileType, uploadPath)
+	if rejection := overLimit(c, h.cfg, report); rejection != nil {
 		_ = h.jobManager.UpdateJobError(job.ID, rejection.UserMessage)
 		_ = os.RemoveAll(jobUploadDir)
 		c.JSON(rejection.HTTPStatus, gin.H{"error": rejection.UserMessage, "reason": rejection.Reason})
+		return
+	}
+	// MM185: a compress-to-a-target-size job is checked before encoding.
+	if msg := refuseTarget(c, fileType, options, report); msg != "" {
+		_ = h.jobManager.UpdateJobError(job.ID, msg)
+		_ = os.RemoveAll(jobUploadDir)
 		return
 	}
 

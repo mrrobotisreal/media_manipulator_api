@@ -97,7 +97,9 @@ func probeUpload(ctx context.Context, cfg *config.Config, fileType models.FileTy
 }
 
 // overLimit checks a probe report against the duration and resolution caps
-// (plan and deployment, tighter wins). nil report = nothing to check.
+// (plan and deployment, tighter wins). nil report = nothing to check. A
+// failed probe is not evidence of an oversized file and must not block a
+// conversion (probeUpload returns nil then).
 func overLimit(c *gin.Context, cfg *config.Config, report *validation.ProbeReport) *validation.Rejection {
 	if report == nil {
 		return nil
@@ -109,12 +111,41 @@ func overLimit(c *gin.Context, cfg *config.Config, report *validation.ProbeRepor
 	return nil
 }
 
-// rejectOverLimit checks a freshly-stored upload against the duration and
-// resolution caps with one ffprobe run. Returns nil when the upload is
-// acceptable, and also when the probe fails or cannot be read, because a failed
-// probe is not evidence of an oversized file and must not block a conversion.
-func rejectOverLimit(ctx context.Context, c *gin.Context, cfg *config.Config, fileType models.FileType, path string) *validation.Rejection {
-	return overLimit(c, cfg, probeUpload(ctx, cfg, fileType, path))
+// refuseTarget is the MM185 early refusal for a compress-to-a-target-size
+// job, answered before any encoding: the options must suit a target (JPG or
+// WebP images; MP4, MOV, MKV or WebM with H.264, H.265 or VP9 video; no fixed
+// quality number or bitrate beside it), and a video's target must be large
+// enough for its length. The too-small answer carries the smallest size that
+// would work so the page can say "the smallest possible is about N MB".
+// Writes the response and returns its message when it refused ("" = go on).
+func refuseTarget(c *gin.Context, fileType models.FileType, options map[string]interface{}, report *validation.ProbeReport) string {
+	if _, ok := services.TargetSizeOf(options); !ok {
+		return ""
+	}
+	var err error
+	switch fileType {
+	case models.FileTypeVideo:
+		err = services.PrecheckVideoTarget(options, report)
+	case models.FileTypeImage:
+		err = services.PrecheckImageTarget(options)
+	default:
+		err = errors.New("a target size works with videos and images only")
+	}
+	if err == nil {
+		return ""
+	}
+	var small *services.TargetTooSmallError
+	if errors.As(err, &small) {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{
+			"error":        small.Error(),
+			"reason":       "target_too_small",
+			"minimumBytes": small.MinimumBytes,
+			"targetBytes":  small.TargetBytes,
+		})
+		return small.Error()
+	}
+	c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "reason": "target_invalid"})
+	return err.Error()
 }
 
 // gpuPriorityFor is the scheduler priority this caller's jobs run at. Premium

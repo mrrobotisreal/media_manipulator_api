@@ -207,3 +207,57 @@ func TestCompleteVideoUploadProbesAndAppliesPlanLengthCap(t *testing.T) {
 	}
 	t.Fatal("the accepted job never reached a terminal state")
 }
+
+// MM185 decision 2: a target too small for the video's length is refused at
+// /complete, before any encoding, with the smallest size that would work.
+func TestCompleteVideoUploadRefusesTargetTooSmall(t *testing.T) {
+	clip := generateClip(t, 3)
+	cfg := capsTestConfig(t)
+	srv := fakeS3(t, clip)
+	h := capsTestHandler(t, cfg, srv.URL)
+	r := capsRouter(cfg, h)
+
+	w := postJSON(r, "/video-upload/complete", gin.H{"s3Key": capsTestKey, "fileName": "clip.mp4", "fileSizeBytes": len(clip),
+		"options": gin.H{"format": "mp4", "quality": "medium", "speed": 1, "targetSizeBytes": services.MinVideoTargetBytes}})
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("3 s into the minimum target: got %d %s, want 422", w.Code, w.Body.String())
+	}
+	var body map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &body)
+	min, _ := body["minimumBytes"].(float64)
+	if body["reason"] != "target_too_small" || min <= float64(services.MinVideoTargetBytes) || !strings.Contains(body["error"].(string), "MB") {
+		t.Errorf("refusal body %v: want reason target_too_small, minimumBytes over the target, a message in MB", body)
+	}
+
+	// A crf beside the target is refused as invalid (400), not encoded.
+	bad := postJSON(r, "/video-upload/complete", gin.H{"s3Key": capsTestKey, "fileName": "clip.mp4", "fileSizeBytes": len(clip),
+		"options": gin.H{"format": "mp4", "crf": 23, "targetSizeBytes": 5_000_000}})
+	if bad.Code != http.StatusBadRequest || !strings.Contains(bad.Body.String(), "target_invalid") {
+		t.Errorf("crf with a target: got %d %s, want 400 target_invalid", bad.Code, bad.Body.String())
+	}
+
+	// The suggested minimum itself is accepted, and the job's result lands
+	// under it (a real two-pass encode through the handler).
+	ok := postJSON(r, "/video-upload/complete", gin.H{"s3Key": capsTestKey, "fileName": "clip.mp4", "fileSizeBytes": len(clip),
+		"options": gin.H{"format": "mp4", "quality": "medium", "speed": 1, "preserveAspectRatio": true, "targetSizeBytes": min}})
+	if ok.Code != http.StatusOK {
+		t.Fatalf("the suggested minimum must be accepted: %d %s", ok.Code, ok.Body.String())
+	}
+	var resp models.UploadResponse
+	_ = json.Unmarshal(ok.Body.Bytes(), &resp)
+	deadline := time.Now().Add(60 * time.Second)
+	for time.Now().Before(deadline) {
+		job, err := h.jobManager.GetJob(resp.JobID)
+		if err == nil && job.Status == models.StatusFailed {
+			t.Fatalf("the job failed: %s", job.Error)
+		}
+		if err == nil && job.Status == models.StatusCompleted {
+			if job.ResultSizeBytes <= 0 || job.ResultSizeBytes > int64(min) {
+				t.Errorf("result %d bytes for a %d target", job.ResultSizeBytes, int64(min))
+			}
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("the job never finished")
+}
