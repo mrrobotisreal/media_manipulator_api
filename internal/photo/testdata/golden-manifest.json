@@ -554,6 +554,126 @@
   "height": 256,
   "borderPx": 0
  },
+ "text_adjust_over_text.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "text_adjust_over_text.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_adjust_over_text.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_arabic_hebrew.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "text_arabic_hebrew.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_arabic_hebrew.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_background_box.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "text_background_box.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_background_box.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_devanagari_cjk.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "text_devanagari_cjk.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_devanagari_cjk.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_latin_outline_shadow.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "text_latin_outline_shadow.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_latin_outline_shadow.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_masked_blend.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "text_masked_blend.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_masked_blend.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_rotated_wrap.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "text_rotated_wrap.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_rotated_wrap.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_small_watermark.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "text_small_watermark.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "text_small_watermark.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
  "threshold-half.photo": {
   "width": 256,
   "height": 192,
