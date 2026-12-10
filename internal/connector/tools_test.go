@@ -84,8 +84,10 @@ func TestOneCallIsOneEditsCommand(t *testing.T) {
 	if len(ops) != 2 || ops[0]["op"] != "split" || ops[1]["clipId"] != "c2" || tab.edits[0].Summary != "Cut at the beats" {
 		t.Fatalf("split command %+v %s", tab.edits[0], tab.edits[0].Ops)
 	}
-	if tab.edits[1].Summary != "Colour-grade clips" {
-		t.Fatalf("default summary %q", tab.edits[1].Summary)
+	// No summary from the app: the tab labels the step with the tool's
+	// translated name, so the command carries none.
+	if tab.edits[1].Summary != "" {
+		t.Fatalf("summary without one from the app = %q", tab.edits[1].Summary)
 	}
 	if strings.Join(tab.tools, " ") != "split/cut grade/look" {
 		t.Fatalf("tool/group on the commands = %v", tab.tools)

@@ -365,10 +365,9 @@ func (s *Server) editTool(owner Owner, spec toolSpec) mcp.ToolHandlerFor[editInp
 			done("refused", 0, err)
 			return nil, nil, err
 		}
+		// The app's own label, or empty: the tab then labels the undo step
+		// with the tool's name in the user's language (MM209 decision 2).
 		summary := cleanText(in.Summary, summaryMaxChars)
-		if summary == "" {
-			summary = defaultSummary(spec, len(in.Edits))
-		}
 		res, err := s.reg.SendEdits(ctx, s.ops, owner.UserID, meta, summary, ops)
 		done(outcomeOf(err, res), len(in.Edits), errOrRefused(err, res))
 		if err != nil {
@@ -381,7 +380,11 @@ func (s *Server) editTool(owner Owner, spec toolSpec) mcp.ToolHandlerFor[editInp
 		if len(in.Edits) != 1 {
 			n = fmt.Sprintf("%d edits", len(in.Edits))
 		}
-		return textResult(fmt.Sprintf("Applied %s in the open Darkroom tab as one step the user can undo (%q). Call get_project to see the result and any new clip ids.", n, summary)), nil, nil
+		label := summary
+		if label == "" {
+			label = defaultSummary(spec, len(in.Edits))
+		}
+		return textResult(fmt.Sprintf("Applied %s in the open Darkroom tab as one step the user can undo (%q). Call get_project to see the result and any new clip ids.", n, label)), nil, nil
 	}
 }
 
