@@ -26,10 +26,10 @@ func TestFeatures_ReportsBothSwitchStates(t *testing.T) {
 		in   Features
 		want string
 	}{
-		{Features{}, `{"reviews":false,"feedback":false,"stems6":false}`},
-		{Features{Feedback: true}, `{"reviews":false,"feedback":true,"stems6":false}`},
-		{Features{Reviews: true}, `{"reviews":true,"feedback":false,"stems6":false}`},
-		{Features{Reviews: true, Feedback: true}, `{"reviews":true,"feedback":true,"stems6":false}`},
+		{Features{}, `{"reviews":false,"feedback":false,"stems6":false,"connector":false}`},
+		{Features{Feedback: true}, `{"reviews":false,"feedback":true,"stems6":false,"connector":false}`},
+		{Features{Reviews: true}, `{"reviews":true,"feedback":false,"stems6":false,"connector":false}`},
+		{Features{Reviews: true, Feedback: true}, `{"reviews":true,"feedback":true,"stems6":false,"connector":false}`},
 	}
 	for _, tc := range cases {
 		w := featuresGet(t, tc.in)

@@ -16,5 +16,7 @@ func publicFeatures(cfg *config.Config) handlers.Features {
 		Reviews:  reviewHandler.Enabled(),
 		Feedback: feedbackHandler.Enabled(),
 		Stems6:   cfg != nil && cfg.Demucs6SEnabled,
+		// MM209: open to everyone only when the connector actually mounted.
+		Connector: cfg != nil && cfg.Connector.Public && connectorServer != nil,
 	}
 }

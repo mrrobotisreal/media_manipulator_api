@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/connector"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/limits"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/metrics"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/middleware"
@@ -50,10 +51,10 @@ func TestFeaturesRouteReportsBothSwitchStates(t *testing.T) {
 		reviews, feedback bool
 		want              string
 	}{
-		{false, false, `{"reviews":false,"feedback":false,"stems6":false}`},
-		{false, true, `{"reviews":false,"feedback":true,"stems6":false}`},
-		{true, false, `{"reviews":true,"feedback":false,"stems6":false}`},
-		{true, true, `{"reviews":true,"feedback":true,"stems6":false}`},
+		{false, false, `{"reviews":false,"feedback":false,"stems6":false,"connector":false}`},
+		{false, true, `{"reviews":false,"feedback":true,"stems6":false,"connector":false}`},
+		{true, false, `{"reviews":true,"feedback":false,"stems6":false,"connector":false}`},
+		{true, true, `{"reviews":true,"feedback":true,"stems6":false,"connector":false}`},
 	}
 	for _, tc := range cases {
 		cfg := config.Load()
@@ -100,7 +101,7 @@ func TestFeaturesRouteNeedsNoAuth(t *testing.T) {
 		"signed in":     {"Authorization": "Bearer good"},
 	} {
 		w := getFeatures(r, h)
-		if w.Code != http.StatusOK || w.Body.String() != `{"reviews":false,"feedback":true,"stems6":false}` {
+		if w.Code != http.StatusOK || w.Body.String() != `{"reviews":false,"feedback":true,"stems6":false,"connector":false}` {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 		if w.Header().Get("Set-Cookie") != "" {
@@ -135,5 +136,26 @@ func TestPublicFeaturesNilHandlersAreOff(t *testing.T) {
 	reviewHandler, feedbackHandler = nil, nil
 	if f := publicFeatures(nil); f.Reviews || f.Feedback || f.Stems6 {
 		t.Fatalf("nil handlers = %+v", f)
+	}
+}
+
+// MM209 decision 7: features.connector is true only when MCP_PUBLIC is on AND
+// the connector mounted; the switch alone (no database) stays false.
+func TestFeaturesConnectorFollowsTheSwitch(t *testing.T) {
+	prev := connectorServer
+	t.Cleanup(func() { connectorServer = prev })
+	cfg := config.Load()
+	cfg.Connector.Public = true
+	connectorServer = nil
+	if publicFeatures(cfg).Connector {
+		t.Fatal("connector reported open with no connector mounted")
+	}
+	connectorServer = &connector.Server{}
+	if !publicFeatures(cfg).Connector {
+		t.Fatal("MCP_PUBLIC with a mounted connector must report connector: true")
+	}
+	cfg.Connector.Public = false
+	if publicFeatures(cfg).Connector {
+		t.Fatal("operators-only must report connector: false")
 	}
 }

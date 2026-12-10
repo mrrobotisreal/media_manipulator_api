@@ -1569,7 +1569,7 @@ SELECT kind, verdict, count(*) FROM mm_tool_feedback WHERE created_at > now() - 
 SELECT status, count(*) FROM mm_tool_feedback GROUP BY status;
 ```
 
-### 4.25 AI app connector (MM208)
+### 4.25 AI app connector (MM208, MM209)
 
 Outside AI apps (Claude, ChatGPT) sign in to a user's account through OAuth and then read and edit the project open in that user's Darkroom tab through a remote MCP server (`docs/design/DARKROOM_AGENT_MCP.md` in the private docs repo). It replaces the MM184 spike (`MCP_SPIKE_*` and `/api/mcp-spike/*` are gone). Package `internal/connector`: the authorization server is `github.com/luikyv/go-oidc` v0.25.0 (OpenID-certified; PKCE S256 required, the `iss` response parameter, resource indicators, refresh token rotation, token revocation), the MCP server is the official Go MCP SDK (`github.com/modelcontextprotocol/go-sdk`, stateless Streamable HTTP). Startup logs `connector: ENABLED address=... public=...` when it mounts.
 
@@ -1580,7 +1580,7 @@ Outside AI apps (Claude, ChatGPT) sign in to a user's account through OAuth and 
 | Variable | Default | Meaning |
 |---|---|---|
 | `MCP_ENABLED` | `false` | Mounts the connector. Off = every route below is the router's 404. Needs the database (no DB = stays off). |
-| `MCP_PUBLIC` | `false` | `false` = operators only (`OPERATOR_EMAILS`, re-checked on every request including each MCP call): anyone else gets 404 from `/api/connector/*` and from `/mcp` even with a valid token. `true` = any signed-in account. Leave unset until the beta (MM209). |
+| `MCP_PUBLIC` | `false` | `false` = operators only (`OPERATOR_EMAILS`, re-checked on every request including each MCP call): anyone else gets 404 from `/api/connector/*` and from `/mcp` even with a valid token. `true` = any signed-in account, the public beta (MM209): `/api/features` then reports `connector: true`, so Darkroom shows "Connect an AI app" (beta) and the pricing page shows the daily AI app calls row. **Do not set it until MM208's Privacy Policy and Terms text has merged and deployed.** |
 | `MCP_CALLS_PER_MINUTE` | `20` | Tool calls per connected app (per grant) per minute, in Redis with an in-memory floor. Nothing to set. |
 | `MCP_RESULT_TIMEOUT_SECONDS` | `15` | How long a tool call waits for the linked tab's answer. Nothing to set. |
 | `MCP_EXTRA_ORIGINS` | empty | CSV of extra browser `Origin` values `/mcp` accepts besides `https://claude.ai`, `https://claude.com`, `https://chatgpt.com`, `https://chat.openai.com` (no `Origin` = accepted). Nothing to set. |
@@ -1603,7 +1603,9 @@ Outside AI apps (Claude, ChatGPT) sign in to a user's account through OAuth and 
 | POST | `/connect/revoke` | Token revocation (RFC 7009). |
 | POST/GET/DELETE | `/mcp` | The MCP endpoint. Bearer access token in the `Authorization` header only; 401 with `WWW-Authenticate: Bearer resource_metadata=…` starts sign-in. Own `Origin` rule (403 for an unknown one); skips the site's browser CORS allowlist. |
 
-Site routes (Firebase token, all 404 to non-operators while `MCP_PUBLIC` is false): `GET|POST /api/connector/consent` (the consent page's data and the Allow/Deny answer; the answer returns the one-time finish address), `GET /api/connector/grants` and `DELETE /api/connector/grants/:id` (Account → Connected apps), `GET /api/connector/status`, `GET /api/connector/link?projectId=` (the tab's SSE stream: `linked`, `read`, `edits`, `replaced`), `POST /api/connector/result` (the tab's answer).
+Site routes (Firebase token, all 404 to non-operators while `MCP_PUBLIC` is false): `GET|POST /api/connector/consent` (the consent page's data and the Allow/Deny answer; the answer returns the one-time finish address), `GET /api/connector/grants` and `DELETE /api/connector/grants/:id` (Account → Connected apps), `GET /api/connector/status` (`{enabled, public, address, connectedApps, links}`), `GET /api/connector/link?projectId=` (the tab's SSE stream: `linked`, `read` (view `project` or `transcript`), `edits`, `plan`, `replaced`, `stopped`; the project's name for `list_projects` comes in the `X-MM-Project-Name` header, never the query), `POST /api/connector/result` (the tab's answer), `POST /api/connector/stop {linkId}` (MM209: the banner's Stop; the link ends at once, and every tool answers "the user pressed Stop" until a tab links again).
+
+**Tools (MM209):** 25, grouped by what a person asks for. Read: `get_project`, `get_transcript`, `list_projects` (only the projects open in the user's tabs). Cut: `split`, `trim`, `move_clip`, `delete_clip`, `cut_range` (`ripple_delete_range`). Look: `grade`, `apply_look`, `set_transition`. Frame: `set_transform`, `set_keyframes`, `set_canvas`. Text: `add_title`, `set_caption_style`, `set_caption_words`. Time: `set_speed`, `freeze_frame`. Sound: `audio_preset`, `set_volume`, `set_ducking`. Marker: `add_marker`. Build: `add_clip` (MM210). Plan: `propose_plan` (numbered steps in the tab's banner; changes nothing). Each edit tool takes `{edits: [1..24 ops of its one kind], summary?}`; its schema is generated at start-up from `internal/assistant/ops/schema/studio.json` (`internal/connector/toolspec.go`), so a new op with no tool fails `TestToolListMatchesOpSchema`. One call = one edits command = one undo step in the tab, labelled with the app's name and the summary. No tool generates captions, voiceover or audio, exports, starts any job, deletes a project or touches the account; those answer with the Darkroom button the user should press. With no tab open every tool answers "Open the project in Darkroom first".
 
 **Client registration:** client ID metadata documents only (the MCP spec's SHOULD; Claude and ChatGPT both use one when the metadata advertises it). The document is fetched over HTTPS from an allowed host, no redirects, 16 KiB cap, private and loopback addresses refused, its `client_id` must equal its URL, cached 10 minutes. Dynamic client registration is not offered (deprecated in the spec).
 
@@ -1615,7 +1617,7 @@ Site routes (Firebase token, all 404 to non-operators while `MCP_PUBLIC` is fals
 
 **nginx / Cloudflare:** `/.well-known/oauth-*`, `/connect/*` and `/mcp` sit at the root of the API host, outside `/api`. After deploying, `curl -sS https://api.media-manipulator.com/.well-known/oauth-protected-resource` must return JSON from the API; if nginx answers with its own 404 page, add those three prefixes to the API host's proxy (same upstream and headers as `/api/`). Cloudflare must not cache them.
 
-**More than one API process breaks the tab link:** the tab's SSE link and the AI app's MCP call must reach the same process (the link registry is in memory until MM209 moves it to Redis). Sign-in, tokens and grants are in Postgres and survive restarts; a restart only drops open tab links, which reconnect.
+**More than one API process breaks the tab link:** the tab's SSE link and the AI app's MCP call must reach the same process (the link registry is in memory; MM209 kept it there because the API runs one process, RUNBOOK §2; moving it to Redis pub/sub, design §5, is a follow-up before a second process). Sign-in, tokens and grants are in Postgres and survive restarts; a restart only drops open tab links (and a Stop: the tab relinks only when the user presses "Let AI apps work here again").
 
 **Turn off:** unset `MCP_ENABLED` and restart (grants stay in the database and work again when it is turned back on). **Disconnect one app for a user:** Account → Connected apps, or `UPDATE mm_connector_grants SET revoked_at = now() WHERE id = '<grant>'` plus `DELETE FROM mm_connector_tokens WHERE grant_id = '<grant>'`.
 
@@ -1764,6 +1766,7 @@ All routes live under `/api/` except `/healthz` and the MM208 connector's root p
 | GET | `/api/connector/grants` | MM208 Account → Connected apps: app, permissions, connected, last used. | No |
 | DELETE | `/api/connector/grants/:id` | MM208 Disconnect: revokes the grant and its tokens at once. | No |
 | GET | `/api/connector/status`, `/api/connector/link?projectId=`, POST `/api/connector/result` | MM208 Darkroom tab link (SSE) for the AI app's tool calls. | Link is SSE |
+| POST | `/api/connector/stop` | MM209 the AI app banner's Stop `{linkId}`: ends that tab's link at once; 404 `unknown_link`. | No |
 
 **CORS** allowed request headers include `If-Match` (MM43, Motion saves).
 **CORS** allow-list (in `cmd/api/main.go`): `https://media-manipulator.com`,

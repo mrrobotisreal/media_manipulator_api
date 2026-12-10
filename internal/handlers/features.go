@@ -15,9 +15,9 @@ import (
 //
 // It reports only switches that already change what any visitor sees: whether
 // /api/reviews/* (REVIEWS_ENABLED) and /api/feedback/* (FEEDBACK_ENABLED) are
-// mounted, and (MM201) whether a six-stem split is accepted
+// mounted, (MM201) whether a six-stem split is accepted
 // (AI_DEMUCS_6S_ENABLED), so the vocal remover shows "6" only when /upload
-// would run it. No auth, no session, no personal data: the same answer for
+// would run it, and (MM209) whether the AI app connector is open to everyone. No auth, no session, no personal data: the same answer for
 // everyone, never quota-charged and outside every route bucket (the global
 // per-IP guard still applies).
 
@@ -30,6 +30,10 @@ type Features struct {
 	Feedback bool `json:"feedback"`
 	// Stems6 is AI_DEMUCS_6S_ENABLED (MM201): split_stems accepts stems: 6.
 	Stems6 bool `json:"stems6"`
+	// Connector is MCP_ENABLED and MCP_PUBLIC (MM209): any signed-in account
+	// can connect an AI app, so the pricing page shows its daily row and
+	// Darkroom its "Connect an AI app" panel. False while operators only.
+	Connector bool `json:"connector"`
 }
 
 // FeaturesHandler serves GET /api/features. The switches are read once, at
