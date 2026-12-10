@@ -56,8 +56,24 @@ type ConversionHandler struct {
 	// videoSummary serves the MM74 /summarize routes. nil = not mounted.
 	videoSummary *VideoSummaryHandler
 
+	// shutdown closes when the server starts shutting down, so open job event
+	// streams end at once instead of holding http.Server.Shutdown for its whole
+	// timeout. nil = no signal (tests, and a nil channel never fires in select).
+	shutdown <-chan struct{}
+
 	// enqueueAnalysis overrides analysisJobs.Enqueue (tests).
 	enqueueAnalysis func(services.AnalysisJob)
+}
+
+// SetShutdown gives the job event streams the app context's Done channel.
+// http.Server.Shutdown does not cancel the contexts of requests already being
+// served, so without it an open /job/:id/events stream keeps the server up
+// until the shutdown deadline (30 s) on every restart.
+func (h *ConversionHandler) SetShutdown(done <-chan struct{}) {
+	if h == nil {
+		return
+	}
+	h.shutdown = done
 }
 
 // SetJobRecords attaches the durable job lookup (MM24 download-after-restart).
@@ -199,6 +215,10 @@ func (h *ConversionHandler) UploadFile(c *gin.Context) {
 	options, err := parseOptions(c.Request.FormValue("options"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if msg := invalidCutoutFill(options); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 		return
 	}
 
@@ -887,7 +907,8 @@ func specializedExtension(job *models.ConversionJob, mode string) string {
 }
 
 // aiImageExtension forces AI ops that need a specific container to use it.
-// remove_background must be PNG (transparency); ai_upscale prefers PNG for
+// remove_background writes PNG, WebP or JPG (MM218: services.CutoutFormat, PNG
+// when the format is omitted or anything else); ai_upscale prefers PNG for
 // safety. Other ops fall back to the user's chosen format.
 func aiImageExtension(job *models.ConversionJob) string {
 	op, enabled := aiOperation(job)
@@ -895,8 +916,34 @@ func aiImageExtension(job *models.ConversionJob) string {
 		return ""
 	}
 	switch op {
-	case "remove_background", "ai_upscale":
+	case services.AIImageOpRemoveBackground:
+		format, _ := job.Options["format"].(string)
+		return "." + services.CutoutFormat(format)
+	case services.AIImageOpUpscale:
 		return ".png"
+	}
+	return ""
+}
+
+// invalidCutoutFill is the 400 message for a remove_background upload whose
+// `ai.backgroundFill` is not white or black (MM218), refused before any
+// allowance is spent or byte is saved; "" when the options are fine.
+func invalidCutoutFill(options map[string]interface{}) string {
+	ai, ok := options["ai"].(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	op, _ := ai["operation"].(string)
+	if !strings.EqualFold(strings.TrimSpace(op), services.AIImageOpRemoveBackground) {
+		return ""
+	}
+	raw, present := ai["backgroundFill"]
+	if !present || raw == nil {
+		return ""
+	}
+	fill, isString := raw.(string)
+	if !isString || !services.ValidCutoutFill(fill) {
+		return fmt.Sprintf("unsupported background fill %v: use white or black", raw)
 	}
 	return ""
 }

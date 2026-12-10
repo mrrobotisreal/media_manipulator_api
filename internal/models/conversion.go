@@ -403,11 +403,14 @@ type PDFConversionOptions struct {
 // per job. When Enabled is true and Operation is not empty/"none", the normal
 // ImageMagick pipeline is skipped.
 type AIImageOptions struct {
-	Enabled          bool                     `json:"enabled,omitempty"`
-	Operation        string                   `json:"operation,omitempty"`
-	FaceMode         string                   `json:"faceMode,omitempty"`
-	FaceSelection    *FaceSelectionOptions    `json:"faceSelection,omitempty"`
-	BackgroundModel  string                   `json:"backgroundModel,omitempty"`
+	Enabled         bool                  `json:"enabled,omitempty"`
+	Operation       string                `json:"operation,omitempty"`
+	FaceMode        string                `json:"faceMode,omitempty"`
+	FaceSelection   *FaceSelectionOptions `json:"faceSelection,omitempty"`
+	BackgroundModel string                `json:"backgroundModel,omitempty"`
+	// BackgroundFill is the colour a JPG cutout is flattened onto (MM218):
+	// "white" (the default) or "black". Ignored for PNG and WebP.
+	BackgroundFill   string                   `json:"backgroundFill,omitempty"`
 	UpscaleScale     int                      `json:"upscaleScale,omitempty"`
 	UpscaleModel     string                   `json:"upscaleModel,omitempty"`
 	TextDetect       string                   `json:"textDetect,omitempty"`

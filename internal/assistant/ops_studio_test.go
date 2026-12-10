@@ -28,6 +28,7 @@ func TestStudioOpsSchemaAcceptsAndRefuses(t *testing.T) {
 		"cut":         `[{"op":"split","clipId":"clipA","at":5},{"op":"trim","clipId":"clipB","sourceIn":4},{"op":"delete_clip","clipId":"clipA","ripple":true}]`,
 		"misc":        `[{"op":"set_speed","clipId":"clipB","speed":0.5},{"op":"freeze_frame","clipId":"clipB","at":14,"duration":2},{"op":"add_marker","at":10,"label":"b-roll"},{"op":"set_canvas","aspect":"9:16"},{"op":"move_clip","clipId":"clipB","timelineStart":30,"track":"V1"}]`,
 		"captions":    `[{"op":"set_caption_style","fontSizePct":6.5,"position":"bottom"}]`,
+		"ripple":      `[{"op":"ripple_delete_range","startSeconds":3.55,"endSeconds":5.85},{"op":"ripple_delete_range","startSeconds":0.65,"endSeconds":1.85}]`,
 	}
 	for name, ops := range good {
 		if err := v.Validate("studio", json.RawMessage(ops)); err != nil {
@@ -51,6 +52,10 @@ func TestStudioOpsSchemaAcceptsAndRefuses(t *testing.T) {
 		"empty list":       `[]`,
 		"bad clip id":      `[{"op":"split","clipId":"../x","at":1}]`,
 		"captions not ops": `[{"op":"generate_captions"}]`,
+		"ripple reversed":  `[{"op":"ripple_delete_range","startSeconds":6,"endSeconds":2}]`,
+		"ripple empty":     `[{"op":"ripple_delete_range","startSeconds":4,"endSeconds":4}]`,
+		"ripple negative":  `[{"op":"ripple_delete_range","startSeconds":-1,"endSeconds":2}]`,
+		"ripple one end":   `[{"op":"ripple_delete_range","startSeconds":1}]`,
 	}
 	for name, ops := range bad {
 		if err := v.Validate("studio", json.RawMessage(ops)); err == nil {
@@ -155,4 +160,35 @@ func TestStudioOpsSchemaCaptionWordsMM122(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+}
+
+// MM198: ripple_delete_range validates; a reversed, empty or negative range is
+// refused before the tool call reaches the browser, with a reason the model reads.
+func TestStudioRippleDeleteRangeOp(t *testing.T) {
+	v := NewOpsValidator()
+	if err := v.Validate("studio", json.RawMessage(`[{"op":"ripple_delete_range","startSeconds":2,"endSeconds":4.5,"reason":"long pause"}]`)); err != nil {
+		t.Fatalf("valid range refused: %v", err)
+	}
+	err := v.Validate("studio", json.RawMessage(`[{"op":"add_marker","at":1,"label":"x"},{"op":"ripple_delete_range","startSeconds":6,"endSeconds":2}]`))
+	if err == nil || !strings.Contains(err.Error(), "ops[1]: ripple_delete_range needs endSeconds after startSeconds") {
+		t.Fatalf("reversed range: got %v", err)
+	}
+	if err := v.Validate("studio", json.RawMessage(`[{"op":"ripple_delete_range","startSeconds":-0.5,"endSeconds":2}]`)); err == nil {
+		t.Fatal("negative start accepted")
+	}
+	if err := v.Validate("studio", json.RawMessage(`[{"op":"ripple_delete_range","startSeconds":1,"endSeconds":90000}]`)); err == nil {
+		t.Fatal("end past 24 h accepted")
+	}
+	// The same rule reaches the model through apply_edits.
+	for _, td := range ToolsFor("studio", v) {
+		if td.Name != ToolApplyEdits {
+			continue
+		}
+		call := ToolCall{ID: "c1", Name: ToolApplyEdits, Arguments: `{"summary":"Tighten","reason":"Because the digest shows it","ops":[{"op":"ripple_delete_range","startSeconds":5,"endSeconds":1}]}`}
+		if _, err := validateClientCall(call, "studio", ToolsFor("studio", v), v, nil, nil); err == nil || !strings.Contains(err.Error(), "endSeconds after startSeconds") {
+			t.Fatalf("apply_edits with a reversed range: got %v", err)
+		}
+		return
+	}
+	t.Fatal("apply_edits is not offered on studio")
 }

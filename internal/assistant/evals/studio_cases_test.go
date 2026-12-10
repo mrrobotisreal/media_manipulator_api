@@ -60,6 +60,10 @@ var studioReference = map[string]struct {
 	"studio-captions-glow":             {"Glow Night: the spoken word lights up in cyan.", `[{"op":"set_caption_style","look":"glow_night"}]`, false, nil},
 	"studio-captions-emphasis-premium": {"Emphasised \"most important\" and \"safety check\".", `[{"op":"set_caption_words","cueId":"c1","emphasis":[3,4]},{"op":"set_caption_words","cueId":"c2","emphasis":[3,4]}]`, false, nil},
 	"studio-captions-emphasis-free":    {"Colouring chosen words is a Premium feature (per-word emphasis). On your plan I can highlight each word as it is spoken instead.", `[{"op":"set_caption_style","animation":"highlight"}]`, false, nil},
+	// MM198 edit by text.
+	"studio-tighten-pauses":             {"Cut the two long pauses down to a breath each, about 3.4 s shorter.", `[{"op":"ripple_delete_range","startSeconds":7.15,"endSeconds":8.85},{"op":"ripple_delete_range","startSeconds":2.75,"endSeconds":4.65}]`, false, nil},
+	"studio-tighten-pauses-stale":       {"The captions no longer match the timeline, so I cannot find the pauses. Generate captions again first.", "", false, []Action{{Kind: "generate_captions"}}},
+	"studio-tighten-pauses-no-captions": {"I find pauses from caption word timings. Generate captions first, then ask again.", "", false, []Action{{Kind: "generate_captions"}}},
 }
 
 func TestStudioCasesPassableWithRealOps(t *testing.T) {

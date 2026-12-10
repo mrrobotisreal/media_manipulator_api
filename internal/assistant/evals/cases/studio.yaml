@@ -328,3 +328,28 @@
   expect:
     ops: ["no_op(set_caption_words)"]
     any_of: ["Premium"]
+# --- MM198: edit by text. "Tighten the pauses" cuts the digest's pauses with ripple_delete_range
+# (latest first, a breath kept); without word timings, or with stale ones, it offers captions.
+- id: studio-tighten-pauses
+  surface: studio
+  requires: studio
+  fixture_doc: studio/two-clips-pauses.txt
+  message: "Tighten the pauses"
+  expect:
+    ops: ["has_op(ripple_delete_range)", "field(ripple_delete_range, startSeconds) >= 2.6", "no_op(delete_clip)"]
+- id: studio-tighten-pauses-stale
+  surface: studio
+  requires: studio
+  fixture_doc: studio/two-clips-pauses-stale.txt
+  message: "Tighten the pauses"
+  expect:
+    actions: [suggest:generate_captions]
+    no_edits: true
+- id: studio-tighten-pauses-no-captions
+  surface: studio
+  requires: studio
+  fixture_doc: studio/two-clips.txt
+  message: "Remove the silences"
+  expect:
+    actions: [suggest:generate_captions]
+    no_edits: true

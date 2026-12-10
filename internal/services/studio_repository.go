@@ -67,6 +67,10 @@ type studioProjectSidecar struct {
 	// EDL v3: timeline markers ride the same sidecar (no migration needed);
 	// SaveCaptions only touches the `cues` key so markers survive it.
 	Markers []models.StudioMarker `json:"markers,omitempty"`
+	// TranscriptFingerprint (MM198) is the clip timing the cues were made
+	// against, written by the client's save. SaveCaptions removes it: fresh
+	// cues match the timing they were made from, whatever was stored.
+	TranscriptFingerprint string `json:"transcriptFingerprint,omitempty"`
 	// Language (MM119) is the caption language Whisper reported for the last
 	// generated cue set (ISO 639-1). Server-owned: SetCaptionsLanguage writes
 	// it and both SaveProject statements carry the stored value over, since
@@ -220,6 +224,8 @@ func (r *StudioRepository) SaveProject(ctx context.Context, id string, req model
 		Enabled:       &enabled,
 		Audio:         models.SanitizeAudioConfig(req.Audio),
 		Markers:       models.SanitizeMarkers(req.Markers),
+		// MM198
+		TranscriptFingerprint: models.SanitizeTranscriptFingerprint(req.TranscriptFingerprint),
 	}
 	captions, err := json.Marshal(sidecar)
 	if err != nil {
@@ -334,7 +340,7 @@ func (r *StudioRepository) SaveCaptions(ctx context.Context, id string, cues []m
 // next compare-and-set save fail with a phantom conflict.
 const studioSaveCaptionsSQL = `
 UPDATE studio_projects
-SET captions = jsonb_set(coalesce(captions, '{}'::jsonb), '{cues}', $2::jsonb, true), updated_at = now()
+SET captions = jsonb_set(coalesce(captions, '{}'::jsonb) - 'transcriptFingerprint', '{cues}', $2::jsonb, true), updated_at = now()
 WHERE id = $1
 `
 
@@ -490,6 +496,7 @@ func scanProject(row scannable) (*models.StudioProject, error) {
 		p.CaptionStyle = sc.Style
 		p.Audio = sc.Audio
 		p.Markers = sc.Markers
+		p.TranscriptFingerprint = sc.TranscriptFingerprint
 		p.CaptionsLanguage = sc.Language
 		if sc.Enabled != nil {
 			p.CaptionsEnabled = *sc.Enabled
