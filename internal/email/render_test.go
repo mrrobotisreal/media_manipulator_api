@@ -264,3 +264,40 @@ func TestNoHardCodedPriceInTemplates(t *testing.T) {
 		}
 	}
 }
+
+// MM180: the waitlist confirmation in every locale names the platforms, links
+// to confirm and unsubscribe, and has no account preferences link.
+func TestAppWaitlistConfirmRenders(t *testing.T) {
+	r := MustRenderer()
+	d := Data{BaseURL: "https://media-manipulator.com", Android: true, IOS: true,
+		ConfirmURL: "https://api.example/api/waitlist/confirm?token=c", UnsubscribeURL: "https://api.example/api/waitlist/unsubscribe?token=u"}
+	for _, loc := range Locales {
+		out, err := r.Render(KindAppWaitlistConfirm, loc, d)
+		if err != nil {
+			t.Fatalf("%s: %v", loc, err)
+		}
+		for name, v := range map[string]string{"subject": out.Subject, "text": out.Text, "html": out.HTML} {
+			if strings.TrimSpace(v) == "" || strings.Contains(v, "{{") || strings.Contains(v, "email.") {
+				t.Errorf("%s: bad %s: %q", loc, name, v)
+			}
+		}
+		if !strings.Contains(out.Text, d.ConfirmURL) || !strings.Contains(out.Text, d.UnsubscribeURL) || out.UnsubscribeURL != d.UnsubscribeURL {
+			t.Errorf("%s: links missing:\n%s", loc, out.Text)
+		}
+		if out.PreferencesURL != "" || strings.Contains(out.Text, "/account") {
+			t.Errorf("%s: a waitlist email has no account preferences link", loc)
+		}
+	}
+	en, _ := r.Render(KindAppWaitlistConfirm, "en-us", d)
+	if !strings.Contains(en.Text, "Android and iPhone") {
+		t.Errorf("both platforms not named:\n%s", en.Text)
+	}
+	d.IOS = false
+	en, _ = r.Render(KindAppWaitlistConfirm, "en-us", d)
+	if !strings.Contains(en.Text, "out for Android.") || strings.Contains(en.Text, "iPhone") {
+		t.Errorf("android only:\n%s", en.Text)
+	}
+	if _, err := r.Render(KindAppWaitlistConfirm, "en-us", Data{}); err == nil {
+		t.Error("rendering without links must fail")
+	}
+}

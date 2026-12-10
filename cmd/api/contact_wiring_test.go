@@ -113,3 +113,67 @@ func TestContactIsNotQuotaCharged(t *testing.T) {
 		t.Errorf("/api/contact spends %q", m)
 	}
 }
+
+// MM180 acceptance 2: POST /api/waitlist through the real dispatcher is
+// limited by its own `waitlist` bucket (WAITLIST_PER_* defaults 3/h/session,
+// 10/h/IP) and is never quota-charged; the honeypot never reaches the sender.
+func TestWaitlistRoute(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := config.Load()
+	if cfg.Waitlist.PerSessionPerHour != 3 || cfg.Waitlist.PerIPPerHour != 10 {
+		t.Fatalf("waitlist defaults %d/%d", cfg.Waitlist.PerSessionPerHour, cfg.Waitlist.PerIPPerHour)
+	}
+	g := &countingGuard{counts: map[string]int{}, session: map[string]int{}, ip: map[string]int{}}
+	sender := &contactSpySender{enabled: true}
+	r := gin.New()
+	r.Use(routeLimitDispatcher(cfg, limits.New(nil, cfg, nil, nil), g.factory))
+	h := handlers.NewWaitlistHandler(nil, sender, "https://api.example.test", "https://site.example.test", nil)
+	handlers.RegisterWaitlistRoutes(r.Group("/api"), h)
+	post := func(body string) int {
+		req := httptest.NewRequest(http.MethodPost, "/api/waitlist", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w.Code
+	}
+	honeypot := `{"email":"bot@example.com","platforms":["android"],"website":"x"}`
+	var last int
+	for i := 0; i < 4; i++ {
+		last = post(honeypot)
+	}
+	if last != http.StatusTooManyRequests {
+		t.Errorf("4th request in an hour: %d, want 429", last)
+	}
+	if g.session["waitlist"] != cfg.Waitlist.PerSessionPerHour || g.ip["waitlist"] != cfg.Waitlist.PerIPPerHour {
+		t.Errorf("waitlist bucket limits %d/%d", g.session["waitlist"], g.ip["waitlist"])
+	}
+	if sender.sent != 0 {
+		t.Errorf("honeypot sent %d emails", sender.sent)
+	}
+	if m := metricFor("/api/waitlist"); m != "" {
+		t.Errorf("/api/waitlist spends %q", m)
+	}
+	// The confirm and unsubscribe GETs are outside every bucket (a person
+	// clicking their own link is never refused).
+	for _, p := range []string{"/api/waitlist/confirm?token=x", "/api/waitlist/unsubscribe?token=x"} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusSeeOther {
+			t.Errorf("%s: %d", p, w.Code)
+		}
+	}
+}
+
+// MM180: the token links never reach the stdout access log.
+func TestAccessLogSkipsWaitlistTokens(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/api/waitlist/confirm": true, "/api/waitlist/unsubscribe": true, "/api/waitlist": false, "/api/contact": false,
+	} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, path+"?token=secret", nil)
+		if got := skipAccessLog(c); got != want {
+			t.Errorf("%s: skip %v, want %v", path, got, want)
+		}
+	}
+}
