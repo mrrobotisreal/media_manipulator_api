@@ -98,6 +98,13 @@ func TestPGStoreRoundTrip(t *testing.T) {
 	if tk, err := s.TokenByHash(ctx, th); err != nil || tk.GrantID != gid {
 		t.Fatalf("token %+v %v", tk, err)
 	}
+	// Saving the same token again (go-oidc's RFC 7009 revocation) updates it.
+	if err := s.SaveToken(ctx, TokenRow{Hash: th, GrantID: gid, Data: []byte(`{"revoked_at":1}`), ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+		t.Fatalf("re-save (revocation): %v", err)
+	}
+	if tk, err := s.TokenByHash(ctx, th); err != nil || string(tk.Data) != `{"revoked_at": 1}` && string(tk.Data) != `{"revoked_at":1}` {
+		t.Fatalf("re-saved token = %+v %v", tk, err)
+	}
 	if err := s.TouchGrant(ctx, gid, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -369,10 +370,14 @@ func (rg *rig) openTab(siteToken, digest string) *fakeTab {
 				continue
 			}
 			var ev struct {
-				Type, LinkID, CallID, Summary string
-				Ops                           json.RawMessage
+				Type, LinkID, CallID, Summary, Tool string
+				Ops                                 json.RawMessage
 			}
 			_ = json.Unmarshal([]byte(data), &ev)
+			// Every command names the MCP tool that sent it (the tab's analytics).
+			if (ev.Type == "read" && ev.Tool != ToolGetProject) || (ev.Type == "edits" && ev.Tool != ToolAddText) {
+				rg.t.Errorf("%s command names tool %q", ev.Type, ev.Tool)
+			}
 			var answer TabResult
 			switch ev.Type {
 			case "linked":
@@ -836,6 +841,65 @@ func TestRefusedAddTextIsRecordedAndFree(t *testing.T) {
 	}
 	if got := rg.accounts.count(opUserID); got != before {
 		t.Fatalf("a refused call spent the allowance: %d -> %d", before, got)
+	}
+}
+
+// Revoking an access token at /connect/revoke (RFC 7009) ends it at once.
+// go-oidc re-saves the token with RevokedAt set, so the store must accept a
+// second save of the same hash (the Postgres upsert; TestPGStoreRoundTrip).
+func TestRevokeEndpointEndsAccessToken(t *testing.T) {
+	rg := newRig(t, rigOpts{})
+	tk := rg.connect("site-op")
+	res, err := http.PostForm(rg.srv.URL+"/connect/revoke", url.Values{"token": {tk.Access}, "client_id": {claudeClientID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("/connect/revoke = %d", res.StatusCode)
+	}
+	if res := rg.req("POST", "/mcp", tk.Access, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}); res.StatusCode != 401 {
+		t.Fatalf("revoked access token on /mcp = %d", res.StatusCode)
+	}
+}
+
+// Safety rules every tool inherits (ticket decision 9): no tool exports,
+// deletes, or touches billing or the account, and an edit carries at most
+// MaxOpsPerCall operations.
+func TestSafetyRules(t *testing.T) {
+	rg := newRig(t, rigOpts{})
+	tk := rg.connect("site-op")
+	cs, err := rg.mcpSession(tk.Access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	list, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		name := strings.ToLower(tool.Name + " " + tool.Title)
+		for _, banned := range []string{"export", "delete", "remove", "billing", "account", "subscription", "payment", "render"} {
+			if strings.Contains(name, banned) {
+				t.Errorf("tool %q looks like a %s tool", tool.Name, banned)
+			}
+		}
+		if tool.Annotations != nil && tool.Annotations.DestructiveHint != nil && *tool.Annotations.DestructiveHint {
+			t.Errorf("tool %q is marked destructive", tool.Name)
+		}
+	}
+	one := map[string]any{"op": "add_title", "template": "title", "lines": []string{"x"}, "start": 0, "duration": 1}
+	many := make([]map[string]any, MaxOpsPerCall+1)
+	for i := range many {
+		many[i] = one
+	}
+	b, _ := json.Marshal(many)
+	if _, err := rg.s.reg.SendEdits(context.Background(), rg.s.ops, opUserID, ToolAddText, "too many", b); !errors.Is(err, ErrTooManyOps) {
+		t.Fatalf("%d ops = %v, want ErrTooManyOps", len(many), err)
+	}
+	if outcomeOf(fmt.Errorf("wrapped: %w", ErrTooManyOps), TabResult{}) != "refused" {
+		t.Fatal("too many ops is not recorded as refused")
 	}
 }
 

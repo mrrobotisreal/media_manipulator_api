@@ -64,8 +64,12 @@ WHERE id = $1::uuid AND user_id = $2::uuid AND revoked_at IS NULL`
 	pgTouchGrantSQL        = `UPDATE mm_connector_grants SET last_used_at = $2 WHERE id = $1::uuid AND (last_used_at IS NULL OR last_used_at < $2)`
 
 	// A token is written only while its grant is live.
+	// An upsert: go-oidc revokes an access token (RFC 7009) by saving it again
+	// with RevokedAt set. The grant never changes for a hash.
 	pgSaveTokenSQL = `INSERT INTO mm_connector_tokens (token_hash, grant_id, data, expires_at)
-SELECT $1, $2::uuid, $3, $4 WHERE EXISTS (SELECT 1 FROM mm_connector_grants WHERE id = $2::uuid AND revoked_at IS NULL)`
+SELECT $1, $2::uuid, $3, $4 WHERE EXISTS (SELECT 1 FROM mm_connector_grants WHERE id = $2::uuid AND revoked_at IS NULL)
+ON CONFLICT (token_hash) DO UPDATE SET data = EXCLUDED.data, expires_at = EXCLUDED.expires_at
+WHERE mm_connector_tokens.grant_id = EXCLUDED.grant_id`
 	pgTokenSQL = `SELECT token_hash, grant_id::text, data, expires_at FROM mm_connector_tokens WHERE token_hash = $1`
 
 	pgRecordCallSQL = `INSERT INTO mm_connector_calls (user_id, grant_id, app, tool, outcome, ops_count, duration_ms)
