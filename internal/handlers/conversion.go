@@ -201,6 +201,10 @@ func (h *ConversionHandler) UploadFile(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	if msg := invalidCutoutFill(options); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
 
 	// MM18: refuse an explicit over-cap output height before anything is saved.
 	if refuseOutputHeight(c, requestedOutputHeight(options)) {
@@ -880,7 +884,8 @@ func specializedExtension(job *models.ConversionJob, mode string) string {
 }
 
 // aiImageExtension forces AI ops that need a specific container to use it.
-// remove_background must be PNG (transparency); ai_upscale prefers PNG for
+// remove_background writes PNG, WebP or JPG (MM218: services.CutoutFormat, PNG
+// when the format is omitted or anything else); ai_upscale prefers PNG for
 // safety. Other ops fall back to the user's chosen format.
 func aiImageExtension(job *models.ConversionJob) string {
 	op, enabled := aiOperation(job)
@@ -888,8 +893,34 @@ func aiImageExtension(job *models.ConversionJob) string {
 		return ""
 	}
 	switch op {
-	case "remove_background", "ai_upscale":
+	case services.AIImageOpRemoveBackground:
+		format, _ := job.Options["format"].(string)
+		return "." + services.CutoutFormat(format)
+	case services.AIImageOpUpscale:
 		return ".png"
+	}
+	return ""
+}
+
+// invalidCutoutFill is the 400 message for a remove_background upload whose
+// `ai.backgroundFill` is not white or black (MM218), refused before any
+// allowance is spent or byte is saved; "" when the options are fine.
+func invalidCutoutFill(options map[string]interface{}) string {
+	ai, ok := options["ai"].(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	op, _ := ai["operation"].(string)
+	if !strings.EqualFold(strings.TrimSpace(op), services.AIImageOpRemoveBackground) {
+		return ""
+	}
+	raw, present := ai["backgroundFill"]
+	if !present || raw == nil {
+		return ""
+	}
+	fill, isString := raw.(string)
+	if !isString || !services.ValidCutoutFill(fill) {
+		return fmt.Sprintf("unsupported background fill %v: use white or black", raw)
 	}
 	return ""
 }
