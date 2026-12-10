@@ -12,6 +12,17 @@
       "reason": "このメールは、設定でAIジョブのメール通知をオンにしているためお送りしています。",
       "subject": "AIジョブが完了しました"
     },
+    "appWaitlistConfirm": {
+      "cta": "メールアドレスを確認する",
+      "ignore": "お心当たりがない場合は、このメールを無視してください。確認されなかったアドレスは 7 日以内に削除されます。",
+      "intro": "{{platforms}} 向けの Media Manipulator アプリがリリースされたらお知らせするよう、ご依頼いただきました。このメールアドレスがご本人のものであることを確認してください：",
+      "platformAndroid": "Android",
+      "platformBoth": "Android と iPhone",
+      "platformIos": "iPhone",
+      "promise": "お選びいただいた端末ごとに、アプリが利用可能になった時点でメールを 1 通だけお送りし、その後アドレスを削除します。ニュースレターなど、ほかのメールは一切お送りしません。",
+      "subject": "Media Manipulator アプリのお知らせ用メールアドレスの確認",
+      "unsubscribe": "リストからアドレスを削除する"
+    },
     "common": {
       "brand": "Media Manipulator",
       "greeting": "{{name}}様",

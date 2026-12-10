@@ -266,7 +266,7 @@ func TestNoHardCodedPriceInTemplates(t *testing.T) {
 }
 
 // MM180: the waitlist confirmation in every locale names the platforms, links
-// to confirm and unsubscribe, and has no account preferences link.
+// to confirm and unsubscribe, has no account preferences link, and is translated.
 func TestAppWaitlistConfirmRenders(t *testing.T) {
 	r := MustRenderer()
 	d := Data{BaseURL: "https://media-manipulator.com", Android: true, IOS: true,
@@ -289,6 +289,15 @@ func TestAppWaitlistConfirmRenders(t *testing.T) {
 		}
 	}
 	en, _ := r.Render(KindAppWaitlistConfirm, "en-us", d)
+	// Every locale ships its own copy (generated from the UI's email.json), not the English fallback.
+	for _, loc := range Locales {
+		if loc == DefaultLocale {
+			continue
+		}
+		if out, _ := r.Render(KindAppWaitlistConfirm, loc, d); out.Subject == en.Subject {
+			t.Errorf("%s: subject is still English", loc)
+		}
+	}
 	if !strings.Contains(en.Text, "Android and iPhone") {
 		t.Errorf("both platforms not named:\n%s", en.Text)
 	}

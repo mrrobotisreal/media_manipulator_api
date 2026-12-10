@@ -19,7 +19,7 @@
       "platformAndroid": "Android",
       "platformBoth": "Android and iPhone",
       "platformIos": "iPhone",
-      "promise": "We will send you one email when the app is available for the phone you picked, then delete your address. No newsletter, nothing else.",
+      "promise": "We will send you one email when the app is available for each phone you picked, then delete your address. No newsletter, nothing else.",
       "subject": "Confirm your email for the Media Manipulator app",
       "unsubscribe": "Remove my address from the list"
     },
