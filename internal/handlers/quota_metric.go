@@ -20,12 +20,14 @@ import (
 // should feel they get good value), as does an unknown operation, which the
 // converter refuses anyway (the job fails and its unit is refunded).
 var aiOpsUploadOperations = map[string]bool{
-	services.AIImageOpUpscale:            true,
-	services.AIImageOpFacePrivacy:        true,
-	services.AIImageOpRedactText:         true,
-	services.AIImageOpRemoveObject:       true,
-	services.AIAudioOpIsolateVocals:      true,
-	services.AIAudioOpRemoveVocals:       true,
+	services.AIImageOpUpscale:       true,
+	services.AIImageOpFacePrivacy:   true,
+	services.AIImageOpRedactText:    true,
+	services.AIImageOpRemoveObject:  true,
+	services.AIAudioOpIsolateVocals: true,
+	services.AIAudioOpRemoveVocals:  true,
+	// MM201: one AI job per stem split, whatever the count (decision 4).
+	services.AIAudioOpSplitStems:         true,
 	services.AIVideoOpFrameInterpolation: true,
 }
 

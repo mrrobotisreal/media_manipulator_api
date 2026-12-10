@@ -40,7 +40,17 @@ type Config struct {
 	AIVulkanGPU   int
 	DeepFilterBin string
 	DemucsBin     string
-	VisionPython  string
+	// MM201: Demucs model names are configuration, so a newer model can become
+	// the default without a code change. DemucsModel (AI_DEMUCS_MODEL, default
+	// htdemucs) runs every vocal job and the 2- and 4-stem split;
+	// Demucs6SModel (AI_DEMUCS_6S_MODEL, default htdemucs_6s) runs the
+	// 6-stem split, which is accepted only while Demucs6SEnabled
+	// (AI_DEMUCS_6S_ENABLED, default false). The six-source model's weights
+	// download on its first run; Mitch runs it once on the server first.
+	DemucsModel     string
+	Demucs6SModel   string
+	Demucs6SEnabled bool
+	VisionPython    string
 	// FacePrivacyScript is the path to the runtime face privacy script on the
 	// GPU host (configured via AI_FACE_PRIVACY_SCRIPT, default
 	// /opt/media-manipulator-ai/scripts/face_privacy.py). A reference copy of
@@ -762,6 +772,9 @@ func Load() *Config {
 		AIVulkanGPU:       getEnvIntDefault("AI_VULKAN_GPU", 1),
 		DeepFilterBin:     getEnv("AI_DEEPFILTER_BIN", "/opt/media-manipulator-ai/venvs/audio-clean/bin/deepFilter"),
 		DemucsBin:         getEnv("AI_DEMUCS_BIN", "/opt/media-manipulator-ai/venvs/audio-separate/bin/demucs"),
+		DemucsModel:       getEnv("AI_DEMUCS_MODEL", "htdemucs"),
+		Demucs6SModel:     getEnv("AI_DEMUCS_6S_MODEL", "htdemucs_6s"),
+		Demucs6SEnabled:   getEnvBool("AI_DEMUCS_6S_ENABLED", false),
 		VisionPython:      getEnv("AI_VISION_PYTHON", "/opt/media-manipulator-ai/venvs/vision-privacy/bin/python"),
 		FacePrivacyScript: getEnv("AI_FACE_PRIVACY_SCRIPT", "/opt/media-manipulator-ai/scripts/face_privacy.py"),
 		TextRedactScript:  getEnv("AI_TEXT_REDACT_SCRIPT", "/opt/media-manipulator-ai/scripts/redact_text_pii.py"),
