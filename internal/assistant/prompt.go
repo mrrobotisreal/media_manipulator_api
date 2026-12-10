@@ -26,7 +26,9 @@ type LiveContext struct {
 	// TierSummary is the live plan line from /api/tiers (MM105 may enrich it).
 	TierSummary string
 	Plan        bool
-	Hits        []Hit
+	// BuildStep is set on each step of "Build it" (MM210); nil otherwise.
+	BuildStep *BuildStep
+	Hits      []Hit
 	// LocalNames are the retrieved docs' names and locale-prefixed paths in
 	// the user's language (doc id → name), from knowledge/names/<locale>.json.
 	LocalNames map[string]LocalName
@@ -53,6 +55,8 @@ var surfaceIntro = map[string]string{
 		"add_title builds a designed lowerThird, title, endCard or caption with animateIn/animateOut, set_transition adds an entrance transition from the previous clip on the same track, " +
 		"set_keyframes animates scale/position/opacity/volume (Ken Burns, fades), audio_preset and set_ducking fix voice and music, set_speed, freeze_frame, split, trim, move_clip, " +
 		"set_volume (dB), add_marker, set_caption_style and set_canvas (16:9, 9:16, 1:1, 4:5). " +
+		"add_clip {assetId, track?, start?, sourceIn?, sourceOut?} places a file from the digest's media bin (its id, never a guess): to assemble a cut, add clips one after another with in and out points that add up to the length asked for, then add a title. " +
+		"You can only use what is in the bin: there is no stock footage, no music library and no music generator, so when the user asks for music or footage the bin does not have, say so and suggest importing it; never pretend. " +
 		"ripple_delete_range {startSeconds, endSeconds} cuts that stretch out of every track and closes the gap (captions and markers follow): to tighten pauses, cut the ranges the digest's pauses line gives (one op per pause, latest first, since each cut moves everything after it; never the whole pause, keep the breath); a request to tighten or remove pauses is the go-ahead, and it is one undo step. " +
 		"Pauses need word-timed captions: with none, or when the digest says they are out of date, offer generate_captions with suggest_action instead of cutting. " +
 		"set_caption_style takes a look (bold_pop for TikTok-style pop, karaoke_classic for songs, clean_highlight, minimal, neon, podcast for calm interviews, cinema, comic, typewriter, box_pop, glow_night, bounce_kids for kids content) and tweaks (animation karaoke_fill | highlight | pop | bounce | word_by_word | box_highlight | fade | typewriter | glow, highlightColor, fontFamily, wordsPerGroup); guests get bold_pop, clean_highlight and minimal, so offer sign-up for the others. " +
@@ -148,8 +152,15 @@ func VolatileBlock(lc LiveContext) Block {
 			fmt.Fprintf(&b, "- Medi edits left today: %d of %d.\n", lc.TurnsRemaining, lc.TurnsLimit)
 		}
 	}
-	if lc.Plan {
+	switch {
+	case lc.Plan && lc.Surface == SurfaceStudio:
+		// MM210: Darkroom plans are carried out by "Build it" (or "Do this step"), so nothing is applied yet.
+		b.WriteString("- The user pressed \"Plan my edit\": reply with a short numbered plan, one line per step, each step one edit you can make with apply_edits (place clips from the media bin with add_clip, trim or cut to length, add a title, grade, audio). Apply nothing now: the user runs the steps with \"Build it\". Leave out anything you cannot do (files that are not in the bin, captions, export) and say so in one sentence after the plan.\n")
+	case lc.Plan:
 		b.WriteString("- The user pressed \"Plan my edit\": reply with a short numbered plan of steps (each a small edit), then apply only the first step unless they asked for all of it.\n")
+	}
+	if s := lc.BuildStep; s != nil {
+		fmt.Fprintf(&b, "- \"Build it\" is running the plan: this message is step %d of %d. Do exactly this step now with ONE apply_edits call, read from the document digest as it is now (earlier steps already changed it). Do not ask questions. If the step cannot be done (a file that is not in the bin, captions or anything that spends allowance), make no edit and say why in one sentence: the build stops there.\n", s.Index, s.Total)
 	}
 	if lc.HasFrame {
 		b.WriteString("- A downscaled preview image of the current document is attached to the user's message.\n")

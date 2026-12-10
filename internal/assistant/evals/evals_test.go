@@ -504,3 +504,33 @@ func TestCheckValue(t *testing.T) {
 		t.Error("value needs three arguments")
 	}
 }
+
+// MM210: clip_total adds up the placed add_clip lengths; a clip without an out
+// point makes the total unknowable, so the check fails rather than guesses.
+func TestCheckClipTotal(t *testing.T) {
+	ops := []map[string]any{
+		{"op": "add_clip", "assetId": "beach", "sourceIn": 2.0, "sourceOut": 9.0},
+		{"op": "add_clip", "assetId": "city", "sourceOut": 7.0},
+		{"op": "add_title", "template": "title", "lines": []any{"Summer"}, "start": 0.0, "duration": 3.0},
+		{"op": "add_clip", "assetId": "sunset", "sourceIn": 1.0, "sourceOut": 7.0},
+	}
+	for src, want := range map[string]bool{"clip_total <= 21": true, "clip_total >= 18": true, "clip_total == 20": true, "clip_total < 20": false, "clip_total > 20.5": false} {
+		c, err := ParseCheck(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, why := c.Eval(ops); ok != want {
+			t.Errorf("%s = %v (%s), want %v", src, ok, why, want)
+		}
+	}
+	c, _ := ParseCheck("clip_total <= 30")
+	if ok, _ := c.Eval([]map[string]any{{"op": "add_clip", "assetId": "beach"}}); ok {
+		t.Error("a clip without sourceOut has no known length")
+	}
+	if ok, _ := c.Eval([]map[string]any{{"op": "add_title"}}); ok {
+		t.Error("no add_clip, no total")
+	}
+	if _, err := ParseCheck("clip_total <= x"); err == nil {
+		t.Error("a bad number parses")
+	}
+}
