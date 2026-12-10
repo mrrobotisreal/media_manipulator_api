@@ -210,7 +210,7 @@ after changing them.
 1. **Ledger sweeper** (primary). Deletes whatever `mm_retained_objects` says has expired (`expires_at < now() AND deleted_at IS NULL`, oldest first, `FOR UPDATE SKIP LOCKED`): job `uploads/<id>` and `outputs/<id>` directories, S3 objects plus their proxy / sprite / peaks derivatives (`DeleteObjects`, at most 1,000 keys per call), Darkroom assets and projects (database rows first, S3 keys after), `job_row` anonymization (keeps counts and timings, nulls the result key / file name / file-name-like options and the media-asset hashes) and `metadata_report` rows. It never acts without a ledger row and refuses any disk locator that is not a single path segment under `UPLOAD_DIR` / `OUTPUT_DIR`, and any S3 key outside the `videos/`, `S3_RESULT_PREFIX` (`results/`) and `CONTENT_STUDIO_S3_PREFIX` (`studio/`) prefixes.
 2. **Orphan walker** (safety net). The old mtime walker, now only for top-level entries with **no live ledger row**, at the global `UPLOAD_RETENTION_SECONDS` / `OUTPUT_RETENTION_SECONDS` (24 h) and `TEMP_RETENTION_SECONDS` (1 h). Entries the ledger tracks are never touched by it, whatever their age. If the ledger lookup fails the root is skipped for that tick. The `.mm-retention` marker is **no longer read**; a directory that still carries one is left alone for 30 days (the longest window old builds wrote), then treated as an ordinary orphan. Remove that guard (`legacyMarkerFile` in `internal/cleanup/worker.go`) once 31 days have passed.
 3. **`JobManager.CleanupOldJobs`** (`RETENTION_JOB_MAP_MAX_AGE_HOURS`, default 24) trims finished jobs from the in-memory map. Account history no longer depends on that map: it reads `mm_conversion_jobs` plus the ledger, so it survives restarts.
-4. **Postgres purges**, at most once an hour, 5,000 rows per statement: `mm_usage_counters` older than 400 days; `mm_safety_incidents` with `retention_until < now()` and `legal_hold = false`; raw IPs (`ip`, `cf_connecting_ip`, `x_forwarded_for`) set to NULL on `mm_api_requests` and `ip` on `mm_rate_limit_events` older than 90 days; `mm_cleanup_runs` older than 180 days (their path rows cascade); ledger rows that were stamped `deleted_at` more than 30 days ago. Since MM164 also rule `tool_feedback_text`: `mm_tool_feedback` rows older than 2 years lose `body`, `reply_email` and `session_id` (an UPDATE; the counts stay).
+4. **Postgres purges**, at most once an hour, 5,000 rows per statement: `mm_usage_counters` older than 400 days; `mm_safety_incidents` with `retention_until < now()` and `legal_hold = false`; raw IPs (`ip`, `cf_connecting_ip`, `x_forwarded_for`) set to NULL on `mm_api_requests` and `ip` on `mm_rate_limit_events` older than 90 days; `mm_cleanup_runs` older than 180 days (their path rows cascade); ledger rows that were stamped `deleted_at` more than 30 days ago. Since MM164 also rule `tool_feedback_text`: `mm_tool_feedback` rows older than 2 years lose `body`, `reply_email` and `session_id` (an UPDATE; the counts stay). Since MM208 also the connector rules: `connector_calls` (`mm_connector_calls` older than 30 days), `connector_tokens` and `connector_sessions` (expired more than a day ago), and `connector_grants` (revoked, refresh expired, or never finished, more than 30 days ago).
 
 **Metadata reports (ADR-0010; default changed 2026-10-24: delete with the file).** The default is now to delete a job's `metadata.json` / `metadata.result.json` together with its files: `mm_user_settings.delete_metadata_reports` defaults to `true` (migration `20261024003_default_delete_metadata_reports`) and a signed-in user with no settings row is treated the same. Only an owner who explicitly set `delete_metadata_reports` to `false` ("keep") keeps reports: sweeping their `output_dir` removes everything **except** the metadata documents, after first writing a parked `metadata_report` ledger row (`keep_with_account = true`, `expires_at = 9999-12-31`), and the account history "Metadata" button keeps working after the media is gone. The migration also switches existing rows that were never edited (`updated_at = created_at`, i.e. their `false` was the old automatic default, not a choice); rows a user edited keep their value, so an explicit "keep" is never overridden. The hourly purge pass un-parks parked rows of owners with `delete_metadata_reports = true` **or no settings row**; the next sweep deletes the documents. Guests keep nothing.
 
@@ -1569,26 +1569,66 @@ SELECT kind, verdict, count(*) FROM mm_tool_feedback WHERE created_at > now() - 
 SELECT status, count(*) FROM mm_tool_feedback GROUP BY status;
 ```
 
-### 4.25 Darkroom agent spike (MM184)
+### 4.25 AI app connector (MM208)
 
-A dark, operator-only proof that an outside AI app (Claude, ChatGPT) can read and edit the project open in a Darkroom tab through a remote MCP server (`docs/design/DARKROOM_AGENT_MCP.md` in the private docs repo, ADR draft 0024). Package `internal/mcpspike` (official Go MCP SDK `github.com/modelcontextprotocol/go-sdk` v1.9.1, stateless Streamable HTTP). Two tools: `get_project` (the Medi digest of the open tab, read-only) and `add_text` (one `add_title` operation, one undo step). No migration, no database, nothing persisted: tokens, linked tabs and pending calls live in the API process and vanish on restart. Startup prints `mcp spike: disabled` or `mcp spike: ENABLED ...`.
+Outside AI apps (Claude, ChatGPT) sign in to a user's account through OAuth and then read and edit the project open in that user's Darkroom tab through a remote MCP server (`docs/design/DARKROOM_AGENT_MCP.md` in the private docs repo). It replaces the MM184 spike (`MCP_SPIKE_*` and `/api/mcp-spike/*` are gone). Package `internal/connector`: the authorization server is `github.com/luikyv/go-oidc` v0.25.0 (OpenID-certified; PKCE S256 required, the `iss` response parameter, resource indicators, refresh token rotation, token revocation), the MCP server is the official Go MCP SDK (`github.com/modelcontextprotocol/go-sdk`, stateless Streamable HTTP). Startup logs `connector: ENABLED address=... public=...` when it mounts.
+
+**Deploy first:** run migration `20261210001_add_connector` (`go run ./internal/migrations up`) BEFORE the new binary starts; it adds the four `mm_connector_*` tables and the `connector_calls` usage metric and deletes nothing. Until it runs, the purger logs a warning an hour for each `connector_*` rule and `MCP_ENABLED=true` fails on the first sign-in.
+
+**Connector address:** `PUBLIC_API_BASE_URL` + `/mcp` (production: `https://api.media-manipulator.com/mcp`). That address is all a user pastes into the AI app; the app discovers the rest.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MCP_SPIKE_ENABLED` | `false` | Mounts `/api/mcp-spike/*`. Off = every spike route is the router's 404. On = still 404 to anyone who is not a verified operator (`OPERATOR_EMAILS`, re-checked on every request, including each MCP call). |
-| `MCP_SPIKE_CALLS_PER_MINUTE` | `20` | Tool calls per operator per minute (sliding window). Nothing to set. |
-| `MCP_SPIKE_RESULT_TIMEOUT_SECONDS` | `15` | How long a tool call waits for the tab's answer. Nothing to set. |
-| `MCP_SPIKE_EXTRA_ORIGINS` | empty | CSV of extra `Origin` values the MCP endpoint accepts besides `https://claude.ai`, `https://claude.com`, `https://chatgpt.com`, `https://chat.openai.com` (requests with no `Origin` are always accepted). Nothing to set. |
+| `MCP_ENABLED` | `false` | Mounts the connector. Off = every route below is the router's 404. Needs the database (no DB = stays off). |
+| `MCP_PUBLIC` | `false` | `false` = operators only (`OPERATOR_EMAILS`, re-checked on every request including each MCP call): anyone else gets 404 from `/api/connector/*` and from `/mcp` even with a valid token. `true` = any signed-in account. Leave unset until the beta (MM209). |
+| `MCP_CALLS_PER_MINUTE` | `20` | Tool calls per connected app (per grant) per minute, in Redis with an in-memory floor. Nothing to set. |
+| `MCP_RESULT_TIMEOUT_SECONDS` | `15` | How long a tool call waits for the linked tab's answer. Nothing to set. |
+| `MCP_EXTRA_ORIGINS` | empty | CSV of extra browser `Origin` values `/mcp` accepts besides `https://claude.ai`, `https://claude.com`, `https://chatgpt.com`, `https://chat.openai.com` (no `Origin` = accepted). Nothing to set. |
+| `MCP_CLIENT_HOSTS` | `claude.ai,claude.com,chatgpt.com` | Hosts whose client ID metadata documents the server will fetch. Any other `client_id` is refused, so the server never fetches an address an outsider chose. Nothing to set. |
+| `MCP_ACCESS_TOKEN_SECONDS` | `900` | Access token lifetime. Nothing to set. |
+| `MCP_REFRESH_TOKEN_DAYS` | `30` | Refresh token lifetime; each use replaces it. Nothing to set. |
+| `MCP_CONSENT_URL` | `https://media-manipulator.com/connect/authorize` | The site's consent page; `?session=<id>` is added. Nothing to set. |
+| `TIER_FREE_CONNECTOR_CALLS_PER_DAY` | `20` | Daily tool calls, free accounts (`connectorCallsPerDay` in `/api/tiers`). Guests are always 0. Mitch confirmed 0/20/200/600 on 2026-12-09. `-1` = unlimited. |
+| `TIER_PREMIUM_CONNECTOR_CALLS_PER_DAY` | `200` | Same, Premium. |
+| `TIER_PRO_CONNECTOR_CALLS_PER_DAY` | `600` | Same, Pro. Operators are unlimited. |
 
-**Routes.** Operator only (Firebase token): `GET /api/mcp-spike/status`, `POST|DELETE /api/mcp-spike/token` (mint shows the connector address once; minting again revokes the old one), `GET /api/mcp-spike/link?projectId=` (the tab's SSE stream: `linked`, `read`, `edits`, `replaced`), `POST /api/mcp-spike/result` (the tab's answer). The connector address is `PUBLIC_API_BASE_URL` + `/api/mcp-spike/mcp/<token>`; the token is stored only as a SHA-256 hash. The access log, the `mm_api_requests` path column and gin's request log never see the token (the path is rewritten to `/api/mcp-spike/mcp/redacted`); nginx and Cloudflare logs do, which is acceptable for an operator-only spike and is why the beta moves to OAuth. The MCP path skips the site's browser CORS allowlist and applies its own `Origin` rule (403 for an unknown one).
+**Routes (root of the API host, outside `/api`):**
 
-**More than one API process breaks it:** the tab's SSE link and the AI app's MCP call must reach the same process. Run one API process while the switch is on.
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` | Protected resource metadata (RFC 9728): resource `…/mcp`, the one authorization server, the three scopes. |
+| GET | `/.well-known/oauth-authorization-server` | Authorization server metadata (RFC 8414): `client_id_metadata_document_supported: true`, `token_endpoint_auth_methods_supported: ["none"]`, PKCE `S256`, no `registration_endpoint`. |
+| GET/POST | `/connect/authorize`, `/connect/authorize/{session}` | Starts sign-in (validates client, redirect, PKCE, resource), sets an HttpOnly binding cookie and redirects to the site's consent page; `/{session}?approval=` finishes it. Gin's log, the request log and `mm_api_requests` see `/connect/authorize/redacted`. |
+| POST | `/connect/token` | Code exchange and refresh (rotation; a reused code revokes the grant). |
+| POST | `/connect/revoke` | Token revocation (RFC 7009). |
+| POST/GET/DELETE | `/mcp` | The MCP endpoint. Bearer access token in the `Authorization` header only; 401 with `WWW-Authenticate: Bearer resource_metadata=…` starts sign-in. Own `Origin` rule (403 for an unknown one); skips the site's browser CORS allowlist. |
 
-**Turn off:** unset `MCP_SPIKE_ENABLED` and restart. **Remove:** the list in `internal/mcpspike/doc.go`.
+Site routes (Firebase token, all 404 to non-operators while `MCP_PUBLIC` is false): `GET|POST /api/connector/consent` (the consent page's data and the Allow/Deny answer; the answer returns the one-time finish address), `GET /api/connector/grants` and `DELETE /api/connector/grants/:id` (Account → Connected apps), `GET /api/connector/status`, `GET /api/connector/link?projectId=` (the tab's SSE stream: `linked`, `read`, `edits`, `replaced`), `POST /api/connector/result` (the tab's answer).
+
+**Client registration:** client ID metadata documents only (the MCP spec's SHOULD; Claude and ChatGPT both use one when the metadata advertises it). The document is fetched over HTTPS from an allowed host, no redirects, 16 KiB cap, private and loopback addresses refused, its `client_id` must equal its URL, cached 10 minutes. Dynamic client registration is not offered (deprecated in the spec).
+
+**Tokens:** opaque; only SHA-256 hashes are stored (`mm_connector_tokens`, `mm_connector_grants`). A connector token is refused on `/api/*` (Firebase only) and a Firebase token is refused on `/mcp`. The token signing key go-oidc requires is generated per process (opaque tokens do not use it), so nothing to set.
+
+**Limits:** daily calls per account (metric `connector_calls` in `mm_usage_counters`, fails closed if the ledger errors, refunded when the tab never answered) plus the per-grant minute window. An AI app's edits never spend Medi's turns.
+
+**Tables** (migration `20261210001_add_connector`): `mm_connector_sessions`, `mm_connector_grants`, `mm_connector_tokens`, `mm_connector_calls` (tool, outcome, op count, duration; no project content). Retention purge: calls after 30 days; expired tokens and sessions after a day; revoked, expired or never-finished grants. Account deletion cascades every row; the account export lists connected apps in `connected-apps.json` (no tokens).
+
+**nginx / Cloudflare:** `/.well-known/oauth-*`, `/connect/*` and `/mcp` sit at the root of the API host, outside `/api`. After deploying, `curl -sS https://api.media-manipulator.com/.well-known/oauth-protected-resource` must return JSON from the API; if nginx answers with its own 404 page, add those three prefixes to the API host's proxy (same upstream and headers as `/api/`). Cloudflare must not cache them.
+
+**More than one API process breaks the tab link:** the tab's SSE link and the AI app's MCP call must reach the same process (the link registry is in memory until MM209 moves it to Redis). Sign-in, tokens and grants are in Postgres and survive restarts; a restart only drops open tab links, which reconnect.
+
+**Turn off:** unset `MCP_ENABLED` and restart (grants stay in the database and work again when it is turned back on). **Disconnect one app for a user:** Account → Connected apps, or `UPDATE mm_connector_grants SET revoked_at = now() WHERE id = '<grant>'` plus `DELETE FROM mm_connector_tokens WHERE grant_id = '<grant>'`.
+
+**Inspect (on the server, read-only):**
+
+```sql
+SELECT app, count(*) FILTER (WHERE revoked_at IS NULL) AS live, count(*) FROM mm_connector_grants WHERE connected_at IS NOT NULL GROUP BY app;
+SELECT tool, outcome, count(*) FROM mm_connector_calls WHERE created_at > now() - interval '1 day' GROUP BY 1, 2;
+```
 
 ## 5. HTTP API surface
 
-All routes live under `/api/` except `/healthz`.
+All routes live under `/api/` except `/healthz` and the MM208 connector's root paths (`/.well-known/oauth-*`, `/connect/*`, `/mcp`; §4.25).
 
 | Method | Path | Purpose | Long-running? |
 | --- | --- | --- | --- |
@@ -1694,6 +1734,11 @@ All routes live under `/api/` except `/healthz`.
 | DELETE | `/api/account/push-tokens` | MA23. Firebase auth. `{token}` -> `204` whether or not a row was deleted (only the caller's own row can be removed; never reveals other users' tokens). | Yes |
 | GET | `/api/studio/capabilities` | MM79. Public, always 200, `Cache-Control: private, max-age=10`. `{voices: bool}` = `VOICES_ENABLED`, mm-voices answers `/health`, and Darkroom has its database + S3. The UI's MM backend reads it once per editor load; an API without the route (404) reads as `voices:false`. The CreaTV embed never calls it (`voices:false` hard-coded). | No |
 | POST | `/api/studio/projects/:id/voiceover` | MM79 Darkroom "Generate voiceover". JSON `{voiceId? \| preset?, text, language, exaggeration?}` (exactly one of `voiceId`/`preset`). Project owner only (`requireProjectAccess`: 404 for a stranger); a saved voice needs an account (401 `sign_in_required`, answered before the charge by `voicesPreCharge`), a preset works for a guest on their session's project. Same validation and codes as `/api/voices/:id/speak` (400 `voice_required` / `text_required` / `text_too_long {limit,length,maxSeconds,tier}` / `language_not_supported` / `exaggeration_invalid` / `invalid_body`, 404 `voice_not_found` / `preset_not_found`, 503 `voices_unavailable` / `voices_storage_unavailable` / `studio_unavailable`). `202 {jobId, tool:"voice_tts"}`; poll `/api/job/:id`. When the WAV exists the job uploads it to `studio/<date>/<session>/<uuid>.wav`, creates an audio asset ("Generated voiceover <UTC time>.wav"), builds the audio proxy + peaks (the derive tail, `ingestStudioAudio`) and ledgers the row; the completed job carries `assetId` (its `resultUrl` stays the MP3 download). An ingest failure fails the job ("Could not add the voiceover to the project…") and refunds. One `ai_ops` (quotaRoutes `IsStudioVoiceoverPath`). Server truth: `server_job_*` with tool `voice_tts`. | Yes |
+| GET | `/api/connector/consent?session=` | MM208 consent page data: app name, redirect host, loopback flag, the three permissions. Signed in; 404 to non-operators while `MCP_PUBLIC` is false (§4.25). | No |
+| POST | `/api/connector/consent` | MM208 Allow/Deny `{session, decision}`; returns `{redirect}` (the one-time finish address). | No |
+| GET | `/api/connector/grants` | MM208 Account → Connected apps: app, permissions, connected, last used. | No |
+| DELETE | `/api/connector/grants/:id` | MM208 Disconnect: revokes the grant and its tokens at once. | No |
+| GET | `/api/connector/status`, `/api/connector/link?projectId=`, POST `/api/connector/result` | MM208 Darkroom tab link (SSE) for the AI app's tool calls. | Link is SSE |
 
 **CORS** allowed request headers include `If-Match` (MM43, Motion saves).
 **CORS** allow-list (in `cmd/api/main.go`): `https://media-manipulator.com`,

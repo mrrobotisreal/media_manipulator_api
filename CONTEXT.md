@@ -294,3 +294,19 @@ _Avoid_: "thumbs" in code; "score".
 **Reason** (MM164):
 A closed-vocabulary key picked with a verdict, validated in `internal/feedback` and localised by the UI (`feedback.reasons.<key>`). Down: `quality`, `not_expected`, `too_slow`, `wrong_settings`, `other`, plus the family extras `artifacts`, `audio_artifacts`, `inaccurate_text`, `export_mismatch`; failed: `failed_on_file`, `too_long`, `unhelpful_error`, `other`; up: none. The API checks the set per verdict, not per tool family (the slug → family table is the UI's). Analytics and the outbox carry only `reasons_count`, never the keys.
 _Avoid_: "tag", "category".
+
+**Connector** (MM208, `docs/design/DARKROOM_AGENT_MCP.md`, `internal/connector`):
+An outside AI app (Claude, ChatGPT) signed in to one account through OAuth and calling the MCP server at `PUBLIC_API_BASE_URL/mcp` to read or edit the project open in that account's Darkroom tab. Behind `MCP_ENABLED`; `MCP_PUBLIC=false` keeps it to operators. Replaces the MM184 spike.
+_Avoid_: "integration", "plugin", "agent" for the app itself (the agent is the AI app; the connector is our side).
+
+**Grant** (MM208):
+One account's consent to one AI app (`mm_connector_grants`): the app, its client ID, the redirect host, the permissions, connected and last-used times. It holds the hashes of the current auth code and refresh token; its access tokens are rows of `mm_connector_tokens`. Disconnect revokes the grant and deletes its tokens; account deletion cascades it. Shown in Account → **Connected apps**.
+_Avoid_: "session" (a session is the sign-in in progress, `mm_connector_sessions`), "client" for the grant, and a bare "grant" where a **tier grant** (`mm_tier_grants`, an operator giving an account a plan) could be meant: say "connector grant" there.
+
+**Permission** (MM208):
+One of three OAuth scopes a grant holds: `darkroom:read` (see the open project), `darkroom:edit` (change it, one undo step per call), `tools:run` (run media tools). Every tool checks its permission on each call.
+_Avoid_: "role", "access level".
+
+**Connector call** (MM208):
+One MCP tool call that reached the account's tab. Counted per account per UTC day in `mm_usage_counters` (metric `connector_calls`, `connectorCallsPerDay` in `/api/tiers`, refunded when nothing was delivered) and recorded in `mm_connector_calls` (tool, outcome `ok`/`refused`/`error`, op count, duration; kept 30 days). Separate from Medi's turns.
+_Avoid_: "request" (one MCP request may carry no tool call), "turn".
