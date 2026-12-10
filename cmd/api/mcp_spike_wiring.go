@@ -8,6 +8,7 @@ import (
 	"github.com/mrrobotisreal/media_manipulator_api/internal/assistant"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/mcpspike"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/middleware"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/tiers"
 )
 
@@ -16,6 +17,11 @@ import (
 // nothing. A package variable like feedbackHandler, so setupRouter's
 // signature stays as every test spells it.
 var mcpSpikeHandler *mcpspike.Handler
+
+// requestDrain ends GET event streams when shutdown starts and lists what is
+// still open (internal/middleware/drain.go). A package variable for the same
+// reason as mcpSpikeHandler; nil (tests) passes every request through.
+var requestDrain *middleware.Drain
 
 // newMCPSpikeWiring builds the spike only when MCP_SPIKE_ENABLED=true; off, it
 // returns nil and no /api/mcp-spike route exists.
