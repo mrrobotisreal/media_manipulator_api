@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/telemetry"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/waitlist"
 )
 
 // MM23 decision 6. Windows for the hourly Postgres purges.
@@ -92,6 +93,12 @@ func Cutoff(rule string, now time.Time) time.Time {
 		return day(ConnectorCallsRetentionDays)
 	case telemetry.PurgeConnectorTokens, telemetry.PurgeConnectorSessions:
 		return day(ConnectorExpiredGraceDays)
+	case telemetry.PurgeAppWaitlistUnconfirmed:
+		// MM180: unconfirmed addresses, 7 days after the last confirmation email.
+		return now.Add(-waitlist.UnconfirmedRetention)
+	case telemetry.PurgeAppWaitlistExpired:
+		// MM180: every address, 24 months after it was added.
+		return now.AddDate(0, -waitlist.MaxRetentionMonths, 0)
 	case telemetry.PurgeAssistantUsage:
 		// 13 months, the analytics lifecycle (MM104).
 		return now.AddDate(0, -AssistantUsageRetentionMonths, 0)

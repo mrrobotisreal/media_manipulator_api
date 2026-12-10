@@ -21,6 +21,11 @@ type Data struct {
 	Days    int      // expiry_digest: window length
 	Count   int      // expiry_digest: total expiring items
 	Names   []string // expiry_digest: top names (already capped)
+	// app_waitlist_confirm (MM180): the platforms ticked and the two links.
+	Android        bool
+	IOS            bool
+	ConfirmURL     string
+	UnsubscribeURL string
 }
 
 // Rendered is a finished message body.
@@ -30,6 +35,9 @@ type Rendered struct {
 	HTML    string
 	// PreferencesURL is the footer / List-Unsubscribe target ("" for account_deleted).
 	PreferencesURL string
+	// UnsubscribeURL is the List-Unsubscribe target of an email that is not
+	// about an account (app_waitlist_confirm); "" otherwise.
+	UnsubscribeURL string
 }
 
 // Renderer turns (kind, locale, Data) into subject + text + HTML using the
@@ -198,11 +206,35 @@ func (r *Renderer) Render(kind Kind, locale string, d Data) (Rendered, error) {
 		blocks = append(blocks,
 			block{kind: "p", text: r.t(locale, e+"body", nil)},
 			block{kind: "p", text: r.t(locale, e+"contact", nil)})
+	case KindAppWaitlistConfirm:
+		// MM180: one email to an address (no account, so no preferences link):
+		// confirm, or ignore it and the address is deleted in 7 days.
+		prefs = false
+		if d.ConfirmURL == "" || d.UnsubscribeURL == "" {
+			return Rendered{}, fmt.Errorf("email: %s needs both links", kind)
+		}
+		platforms := r.t(locale, e+"platformAndroid", nil)
+		switch {
+		case d.Android && d.IOS:
+			platforms = r.t(locale, e+"platformBoth", nil)
+		case d.IOS:
+			platforms = r.t(locale, e+"platformIos", nil)
+		}
+		subject = r.t(locale, e+"subject", nil)
+		blocks = append(blocks,
+			block{kind: "p", text: r.t(locale, e+"intro", map[string]string{"platforms": platforms})},
+			block{kind: "cta", text: r.t(locale, e+"cta", nil), url: d.ConfirmURL},
+			block{kind: "p", text: r.t(locale, e+"promise", nil)},
+			block{kind: "small", text: r.t(locale, e+"ignore", nil)},
+			block{kind: "link", text: r.t(locale, e+"unsubscribe", nil), url: d.UnsubscribeURL})
 	default:
 		return Rendered{}, fmt.Errorf("email: unknown kind %q", kind)
 	}
 
 	out := Rendered{Subject: subject}
+	if kind == KindAppWaitlistConfirm {
+		out.UnsubscribeURL = d.UnsubscribeURL
+	}
 	if prefs {
 		out.PreferencesURL = r.prefsURL(locale, d)
 		blocks = append(blocks,
@@ -225,6 +257,8 @@ func kindKey(k Kind) string {
 		return "paymentFailed"
 	case KindAccountDeleted:
 		return "accountDeleted"
+	case KindAppWaitlistConfirm:
+		return "appWaitlistConfirm"
 	}
 	return string(k)
 }

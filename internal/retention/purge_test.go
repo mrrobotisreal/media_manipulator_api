@@ -199,3 +199,22 @@ func TestConnectorPurgeRules(t *testing.T) {
 		t.Errorf("connector_calls purged %d, want 7", got[telemetry.PurgeConnectorCalls])
 	}
 }
+
+// MM180: the sweeper deletes unconfirmed waitlist rows 7 days after their last
+// confirmation email, and every row after 24 months.
+func TestPurgeRulesAppWaitlist(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	if got, want := Cutoff(telemetry.PurgeAppWaitlistUnconfirmed, now), now.AddDate(0, 0, -7); !got.Equal(want) {
+		t.Errorf("unconfirmed cutoff %v want %v", got, want)
+	}
+	if got, want := Cutoff(telemetry.PurgeAppWaitlistExpired, now), now.AddDate(-2, 0, 0); !got.Equal(want) {
+		t.Errorf("expired cutoff %v want %v", got, want)
+	}
+	f := &fakePurgeDB{rows: map[string]int64{telemetry.PurgeAppWaitlistUnconfirmed: 3, telemetry.PurgeAppWaitlistExpired: 2}}
+	p := NewPurger(f, nil)
+	p.SetClock(func() time.Time { return now })
+	got := p.Run(t.Context(), false)
+	if got[telemetry.PurgeAppWaitlistUnconfirmed] != 3 || got[telemetry.PurgeAppWaitlistExpired] != 2 {
+		t.Errorf("waitlist purged %v", got)
+	}
+}

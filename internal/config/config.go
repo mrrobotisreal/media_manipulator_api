@@ -688,6 +688,8 @@ type Config struct {
 	Admin AdminConfig
 	// Feedback is the tool feedback configuration (MM164, feedback.go).
 	Feedback FeedbackConfig
+	// Waitlist is the app waitlist's rate limits (MM180, waitlist.go).
+	Waitlist WaitlistConfig
 	// Connector is the AI app connector (MM208, connector.go); off by default.
 	Connector ConnectorConfig
 
@@ -1184,6 +1186,7 @@ func Load() *Config {
 		Reviews:   loadReviewsConfig(),
 		Admin:     loadAdminConfig(),
 		Feedback:  loadFeedbackConfig(),
+		Waitlist:  loadWaitlistConfig(),
 		Connector: loadConnectorConfig(),
 
 		// DR AI Chat Test Lab (see struct doc). The key is the one true secret
