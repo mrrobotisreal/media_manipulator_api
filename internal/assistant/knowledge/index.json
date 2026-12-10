@@ -3654,9 +3654,11 @@
    "make instrumental from song",
    "vocal remover",
    "ai vocal remover",
-   "create backing track"
+   "create backing track",
+   "stem splitter",
+   "split song into stems"
   ],
-  "tokens": 2322
+  "tokens": 3021
  },
  "tools/resize-video": {
   "title": "Resize Video",
