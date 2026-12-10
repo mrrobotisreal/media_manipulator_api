@@ -1565,6 +1565,23 @@ SELECT kind, verdict, count(*) FROM mm_tool_feedback WHERE created_at > now() - 
 SELECT status, count(*) FROM mm_tool_feedback GROUP BY status;
 ```
 
+### 4.25 Darkroom agent spike (MM184)
+
+A dark, operator-only proof that an outside AI app (Claude, ChatGPT) can read and edit the project open in a Darkroom tab through a remote MCP server (`docs/design/DARKROOM_AGENT_MCP.md` in the private docs repo, ADR draft 0024). Package `internal/mcpspike` (official Go MCP SDK `github.com/modelcontextprotocol/go-sdk` v1.9.1, stateless Streamable HTTP). Two tools: `get_project` (the Medi digest of the open tab, read-only) and `add_text` (one `add_title` operation, one undo step). No migration, no database, nothing persisted: tokens, linked tabs and pending calls live in the API process and vanish on restart. Startup prints `mcp spike: disabled` or `mcp spike: ENABLED ...`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MCP_SPIKE_ENABLED` | `false` | Mounts `/api/mcp-spike/*`. Off = every spike route is the router's 404. On = still 404 to anyone who is not a verified operator (`OPERATOR_EMAILS`, re-checked on every request, including each MCP call). |
+| `MCP_SPIKE_CALLS_PER_MINUTE` | `20` | Tool calls per operator per minute (sliding window). Nothing to set. |
+| `MCP_SPIKE_RESULT_TIMEOUT_SECONDS` | `15` | How long a tool call waits for the tab's answer. Nothing to set. |
+| `MCP_SPIKE_EXTRA_ORIGINS` | empty | CSV of extra `Origin` values the MCP endpoint accepts besides `https://claude.ai`, `https://claude.com`, `https://chatgpt.com`, `https://chat.openai.com` (requests with no `Origin` are always accepted). Nothing to set. |
+
+**Routes.** Operator only (Firebase token): `GET /api/mcp-spike/status`, `POST|DELETE /api/mcp-spike/token` (mint shows the connector address once; minting again revokes the old one), `GET /api/mcp-spike/link?projectId=` (the tab's SSE stream: `linked`, `read`, `edits`, `replaced`), `POST /api/mcp-spike/result` (the tab's answer). The connector address is `PUBLIC_API_BASE_URL` + `/api/mcp-spike/mcp/<token>`; the token is stored only as a SHA-256 hash. The access log, the `mm_api_requests` path column and gin's request log never see the token (the path is rewritten to `/api/mcp-spike/mcp/redacted`); nginx and Cloudflare logs do, which is acceptable for an operator-only spike and is why the beta moves to OAuth. The MCP path skips the site's browser CORS allowlist and applies its own `Origin` rule (403 for an unknown one).
+
+**More than one API process breaks it:** the tab's SSE link and the AI app's MCP call must reach the same process. Run one API process while the switch is on.
+
+**Turn off:** unset `MCP_SPIKE_ENABLED` and restart. **Remove:** the list in `internal/mcpspike/doc.go`.
+
 ## 5. HTTP API surface
 
 All routes live under `/api/` except `/healthz`.
