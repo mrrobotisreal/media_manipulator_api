@@ -12,6 +12,30 @@ Live status of the Media Manipulator service (API, GPU tools). Check it when a j
 
 ## Details
 
+Service status
+Live status of the Media Manipulator service. Updates every 10 seconds.
+This page checks the service from your browser, so it needs JavaScript. Turn JavaScript on to see the live status.
+Operational
+Degraded
+Down
+Status unavailable
+Checking...
+All systems are working normally.
+Some parts of the service are having trouble. Conversions may be slow or fail.
+The service is not responding. Please try again in a few minutes.
+This page could not reach the status service from your browser just now. That does not mean the tools are down. It will try again in a few seconds.
+AI processing queue
+Running now
+Waiting
+AI processing is not enabled on this server.
+Components
+Database
+Storage
+Cache
+Problem
+Only the overall status is available right now.
+Status | Media Manipulator
+
 ## Search keywords
 
 `status`, `down`, `outage`, `not working`, `is it down`, `slow`, `service status`
