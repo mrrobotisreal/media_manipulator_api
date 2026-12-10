@@ -192,3 +192,46 @@ func TestStudioRippleDeleteRangeOp(t *testing.T) {
 	}
 	t.Fatal("apply_edits is not offered on studio")
 }
+
+// MM210 decision 1: add_clip validates on the server the way the UI's Zod
+// schema does (the embedded file is its byte copy): an asset id from the
+// digest's bin list, an optional track, start and in/out points; a reversed
+// range, an unknown field or a path-like id is refused before streaming.
+func TestStudioAddClipOp(t *testing.T) {
+	v := NewOpsValidator()
+	for name, ops := range map[string]string{
+		"bare":     `[{"op":"add_clip","assetId":"beach"}]`,
+		"placed":   `[{"op":"add_clip","assetId":"beach","track":"V1","start":3,"sourceIn":1,"sourceOut":4,"reason":"the best wave"}]`,
+		"in only":  `[{"op":"add_clip","assetId":"song","track":"A2","sourceIn":30}]`,
+		"assemble": `[{"op":"add_clip","assetId":"a1"},{"op":"add_clip","assetId":"a2"},{"op":"add_clip","assetId":"a3"},{"op":"add_title","template":"title","lines":["Summer"],"start":0,"duration":3}]`,
+	} {
+		if err := v.Validate("studio", json.RawMessage(ops)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, ops := range map[string]string{
+		"no asset":      `[{"op":"add_clip"}]`,
+		"path id":       `[{"op":"add_clip","assetId":"../etc"}]`,
+		"url field":     `[{"op":"add_clip","assetId":"beach","url":"https://example.com/a.mp4"}]`,
+		"negative":      `[{"op":"add_clip","assetId":"beach","start":-2}]`,
+		"past 24 h":     `[{"op":"add_clip","assetId":"beach","start":90000}]`,
+		"empty track":   `[{"op":"add_clip","assetId":"beach","track":""}]`,
+		"stock request": `[{"op":"add_stock","query":"upbeat music"}]`,
+	} {
+		if err := v.Validate("studio", json.RawMessage(ops)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	err := v.Validate("studio", json.RawMessage(`[{"op":"add_marker","at":1,"label":"x"},{"op":"add_clip","assetId":"beach","sourceIn":6,"sourceOut":2}]`))
+	if err == nil || !strings.Contains(err.Error(), "ops[1]: add_clip needs sourceOut after sourceIn") {
+		t.Fatalf("reversed in/out: got %v", err)
+	}
+	if err := v.Validate("studio", json.RawMessage(`[{"op":"add_clip","assetId":"beach","sourceIn":3,"sourceOut":3}]`)); err == nil {
+		t.Fatal("empty in/out accepted")
+	}
+	// The same rule reaches the model through apply_edits.
+	call := ToolCall{ID: "c1", Name: ToolApplyEdits, Arguments: `{"summary":"Assemble","reason":"You asked for a cut","ops":[{"op":"add_clip","assetId":"beach","sourceIn":9,"sourceOut":1}]}`}
+	if _, err := validateClientCall(call, "studio", ToolsFor("studio", v), v, nil, nil); err == nil || !strings.Contains(err.Error(), "sourceOut after sourceIn") {
+		t.Fatalf("apply_edits with a reversed add_clip: got %v", err)
+	}
+}

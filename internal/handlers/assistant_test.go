@@ -634,3 +634,38 @@ func TestAssistantSSETranscript(t *testing.T) {
 		t.Logf("text turn:\n%s\nedits turn:\n%s", text, edits)
 	}
 }
+
+// MM210 decision 4: each step of "Build it" spends ASSISTANT_BUILD_STEP_TURN_COST
+// (default 1, on top of the plan's own cost), and capabilities report both
+// costs so the panel shows what a build will spend before it starts. Only the
+// config sets the numbers: change the env value and both follow.
+func TestAssistantBuildStepCost(t *testing.T) {
+	const step = `{"surface":"studio","locale":"en-US","page":{"path":"/studio/p1"},"buildStep":{"index":1,"total":3},"message":{"text":"Place the beach clip"},"context":{"digest":"V1 clipA","projectId":"p1"}}`
+	g := newAsstRig(t, nil, asstRound{text: "step one"}, asstRound{text: "step two"})
+	if g.cfg.BuildStepTurnCost != 1 || g.cfg.PlanTurnCost != 3 {
+		t.Fatalf("defaults: build step %d, plan %d", g.cfg.BuildStepTurnCost, g.cfg.PlanTurnCost)
+	}
+	var caps map[string]any
+	w := g.do("GET", "/api/assistant/capabilities", "free", "")
+	_ = json.Unmarshal(w.Body.Bytes(), &caps)
+	if c, _ := caps["costs"].(map[string]any); c["plan"] != float64(3) || c["buildStep"] != float64(1) {
+		t.Fatalf("capabilities costs = %v", caps["costs"])
+	}
+	if w := g.do("POST", "/api/assistant/chat", "free", step); w.Code != 200 || g.st.turns("user-free") != 1 {
+		t.Fatalf("build step: %d turns=%d %s", w.Code, g.st.turns("user-free"), w.Body.String())
+	}
+	bad := strings.Replace(step, `"index":1`, `"index":5`, 1)
+	if w := g.do("POST", "/api/assistant/chat", "free", bad); w.Code != http.StatusBadRequest || g.st.turns("user-free") != 1 {
+		t.Fatalf("bad build step: %d turns=%d", w.Code, g.st.turns("user-free"))
+	}
+
+	h := newAsstRig(t, func(c *config.Config) { c.Assistant.BuildStepTurnCost = 2 }, asstRound{text: "step"})
+	w = h.do("GET", "/api/assistant/capabilities", "free", "")
+	_ = json.Unmarshal(w.Body.Bytes(), &caps)
+	if c, _ := caps["costs"].(map[string]any); c["buildStep"] != float64(2) {
+		t.Fatalf("configured build step cost = %v", caps["costs"])
+	}
+	if w := h.do("POST", "/api/assistant/chat", "free", step); w.Code != 200 || h.st.turns("user-free") != 2 {
+		t.Fatalf("configured build step: %d turns=%d", w.Code, h.st.turns("user-free"))
+	}
+}

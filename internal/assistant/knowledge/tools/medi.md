@@ -18,7 +18,7 @@ Medi is the assistant built into Media Manipulator, and it works in two places. 
 - Answers questions about the site from its own help pages, so a question such as which tool shrinks a video for email gets a named tool and a setting, not a generic reply. It only talks about Media Manipulator and politely declines anything else.
 - Lets you drop a file on the guide with the paperclip. Medi reads the file's technical details, such as its type, size, duration, resolution and codecs, and uses them to recommend a tool and its settings.
 - Prepares single-tool jobs. Say what you want, or drop a file and say just run it, and Medi shows a confirmation card with the settings in your language, how long the queue is and which daily allowance the job would use. It never starts anything itself; the card's button is the only thing that does.
-- Edits inside Aperture, Darkroom and Motion from a request like make it moodier, tighten the pauses or slide the title in from the left. The edit lands as one undo step, with a short reason for every change.
+- Edits inside Aperture, Darkroom and Motion from a request like make it moodier, tighten the pauses or slide the title in from the left. The edit lands as one undo step, with a short reason for every change. In Darkroom it can also build a short cut from the files in your media bin: Plan my edit writes the steps, Build it runs them one by one, and Undo the whole build takes them all back.
 - Checks its own work with numbers. After an edit it can measure the preview, for example brightness and how much of the picture is clipped to black or white, or the loudness of audio, and adjust for up to three rounds, each time citing the figure that moved.
 ### How to use it
 1. Open the guide: Press the Medi button in the corner of any public page, or press Ctrl+J inside an editor. The guide needs no account; the copilots need you to be signed in.
@@ -44,7 +44,7 @@ A: No for the guide: anyone can ask it about tools, settings and plans. The copi
 Q: Can Medi run a job without me pressing anything?
 A: No. It can only prepare a job and show the card. A click on the card is the one thing that starts a job or opens a tool, so an assistant mistake can never use up an allowance by itself.
 Q: What does a copilot edit cost me?
-A: Each message that makes an edit uses one of your daily copilot edits; planning a whole edit step by step uses a few. The guide, asking questions and undoing are free. The daily number for each plan is in the table on this page and on the pricing page.
+A: Each message that makes an edit uses one of your daily copilot edits; planning a whole edit step by step uses a few, and each step of a Darkroom build uses more. The panel shows what a plan or a build will use before you press it. The guide, asking questions and undoing are free. The daily number for each plan is in the table on this page and on the pricing page.
 Q: Which tools can Medi set up for me?
 A: About ninety, each with its real list of options, from video and audio converters to image filters, PDF tools and the AI tools. For the rest, such as the editors themselves, it explains and links. If you ask for a setting a tool does not have, it tells you so.
 Q: How do I undo a Medi edit, and can I check it first?

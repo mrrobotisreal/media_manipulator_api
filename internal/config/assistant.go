@@ -52,6 +52,10 @@ type AssistantConfig struct {
 	MaxEditRounds int
 	// PlanTurnCost is ASSISTANT_PLAN_TURN_COST (default 3).
 	PlanTurnCost int
+	// BuildStepTurnCost is ASSISTANT_BUILD_STEP_TURN_COST (default 1, MM210):
+	// what each step of "Build it" spends, on top of the plan's own cost. The
+	// one place the build's price lives; the panel reads it from capabilities.
+	BuildStepTurnCost int
 	// MaxFrameBytes is ASSISTANT_MAX_FRAME_BYTES (default 307200).
 	MaxFrameBytes int
 	// Rate buckets (per hour). Guide: anonymous per session / per IP, and per
@@ -99,7 +103,9 @@ func loadAssistantConfig() AssistantConfig {
 		ToolMaxRounds:    getEnvInt("ASSISTANT_TOOL_MAX_ROUNDS", 4),
 		MaxEditRounds:    getEnvInt("ASSISTANT_MAX_EDIT_ROUNDS", 3),
 		PlanTurnCost:     getEnvInt("ASSISTANT_PLAN_TURN_COST", 3),
-		MaxFrameBytes:    getEnvInt("ASSISTANT_MAX_FRAME_BYTES", 307200),
+		// MM210 decision 4 (the planner's proposal, pending Mitch): one edit per step.
+		BuildStepTurnCost: getEnvInt("ASSISTANT_BUILD_STEP_TURN_COST", 1),
+		MaxFrameBytes:     getEnvInt("ASSISTANT_MAX_FRAME_BYTES", 307200),
 
 		GuidePerSessionPerHour: getEnvInt("RATE_LIMIT_ASSISTANT_GUIDE_PER_SESSION_PER_HOUR", 20),
 		GuidePerIPPerHour:      getEnvInt("RATE_LIMIT_ASSISTANT_GUIDE_PER_IP_PER_HOUR", 40),
