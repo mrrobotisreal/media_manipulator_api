@@ -23,10 +23,12 @@ import (
 // StemFormatAuto is the format value that asks the API to pick.
 const StemFormatAuto = "auto"
 
-// IsStemOperation reports whether an AI audio operation produces a Demucs stem.
+// IsStemOperation reports whether an AI audio operation produces Demucs stems:
+// one (isolate_vocals, remove_vocals) or a ZIP of 2, 4 or 6 (split_stems,
+// MM201, each stem in the format this file resolves).
 func IsStemOperation(op string) bool {
 	switch strings.ToLower(strings.TrimSpace(op)) {
-	case AIAudioOpIsolateVocals, AIAudioOpRemoveVocals:
+	case AIAudioOpIsolateVocals, AIAudioOpRemoveVocals, AIAudioOpSplitStems:
 		return true
 	}
 	return false
