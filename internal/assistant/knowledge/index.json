@@ -893,7 +893,7 @@
    "crop image",
    "remove EXIF metadata"
   ],
-  "tokens": 1791
+  "tokens": 1793
  },
  "pages/tutorials/motion": {
   "title": "How to Animate an SVG with Motion",
@@ -3575,7 +3575,7 @@
    "erase background from photo",
    "free background remover online"
   ],
-  "tokens": 2112
+  "tokens": 2086
  },
  "tools/remove-background-noise": {
   "title": "Remove Background Noise",
