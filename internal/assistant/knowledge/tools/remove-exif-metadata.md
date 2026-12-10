@@ -32,7 +32,7 @@ A photo carries a second document inside it. Alongside the pixels, a phone or ca
 - Because the image is re-encoded, a JPG is written again at quality 85 and a PNG is written again losslessly. The strip is not a byte-for-byte copy with the metadata cut out.
 - The before and after reports are the same MetadataDocument the inspector builds: group-keyed entries such as GPS:GPSLatitude or XMP-xmpMM:History, each classified by a catalogue of about 1,800 tags into 22 categories and four privacy classes (location, identity, device, history).
 - The removed count excludes rows that change on every conversion (file name, size, modification date, MIME type, image size), so it reflects metadata that was actually dropped rather than bookkeeping.
-- Video and audio containers can be stripped too, from the video and audio converters: ffmpeg is run with -map_metadata -1 -map_chapters -1, and for MP4, MOV, M4A and M4V an exiftool -all= pass follows because ffmpeg leaves QuickTime keys and XMP behind.
+- This tool works on image files. The video and audio converters on this site have no metadata option.
 ### When not to use it
 Do not strip a photo you still need to edit or prove the provenance of. Camera RAW files are not accepted here and should not be stripped with -all= anyway, because their maker notes hold data the RAW converter needs. If you want to keep a copyright notice or a title while dropping GPS and device tags, use the image converter's Custom metadata mode instead, which strips everything and writes back only the fields you fill in. And remember that removing metadata does not remove what is visible in the picture: a street sign, a reflection or a face still says where you were; the face blur and text redaction tools handle those.
 ### Use cases

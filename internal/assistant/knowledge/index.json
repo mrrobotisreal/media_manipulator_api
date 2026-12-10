@@ -525,7 +525,7 @@
   "tokens": 491
  },
  "pages/about": {
-  "title": "About Media Manipulator | Free Online Media Tools by CreaTV Ltd.",
+  "title": "About Media Manipulator, a Media Toolkit by CreaTV Ltd.",
   "kind": "page",
   "keywords": [
    "about",
@@ -539,7 +539,7 @@
    "free media tools",
    "online media editor"
   ],
-  "tokens": 2711
+  "tokens": 2704
  },
  "pages/account": {
   "title": "Your account",
@@ -572,10 +572,10 @@
    "guides",
    "articles"
   ],
-  "tokens": 396
+  "tokens": 365
  },
  "pages/blog/audio/audio-quality-guide": {
-  "title": "Audio Quality Guide: Bitrate, Formats, Compression & Cleanup",
+  "title": "Audio Quality Guide: Bitrate, Formats and Compression",
   "kind": "page",
   "keywords": [
    "blog audio audio-quality-guide",
@@ -587,10 +587,10 @@
    "transcribe audio",
    "Audio"
   ],
-  "tokens": 3057
+  "tokens": 3055
  },
  "pages/blog/image/image-optimization-guide": {
-  "title": "Image Optimization Guide: Compress, Resize & Convert Images for the Web",
+  "title": "JPG vs PNG vs WebP: Image Optimization Guide for the Web",
   "kind": "page",
   "keywords": [
    "blog image image-optimization-guide",
@@ -602,10 +602,10 @@
    "web image formats",
    "Image"
   ],
-  "tokens": 3905
+  "tokens": 3901
  },
  "pages/blog/video/video-compression-guide": {
-  "title": "Video Compression Guide: Reduce File Size Without Ruining Quality",
+  "title": "How to Compress a Video: Codecs, Bitrate and File Size",
   "kind": "page",
   "keywords": [
    "blog video video-compression-guide",
@@ -617,7 +617,7 @@
    "FFmpeg compression",
    "Video"
   ],
-  "tokens": 3929
+  "tokens": 3911
  },
  "pages/changelog": {
   "title": "Changelog",
@@ -644,7 +644,7 @@
    "report a problem",
    "feedback"
   ],
-  "tokens": 521
+  "tokens": 492
  },
  "pages/delete-account": {
   "title": "Delete your account",
@@ -678,10 +678,10 @@
    "EXIF remover",
    "media tools"
   ],
-  "tokens": 242
+  "tokens": 226
  },
  "pages/how-it-works": {
-  "title": "How Media Manipulator Works | File Conversion, AI Processing & Temporary Storage",
+  "title": "How Media Manipulator Works: Processing, AI and Storage",
   "kind": "page",
   "keywords": [
    "how-it-works",
@@ -696,7 +696,7 @@
    "metadata removal",
    "file processing"
   ],
-  "tokens": 211
+  "tokens": 183
  },
  "pages/licenses": {
   "title": "Open-source licences",
@@ -814,7 +814,7 @@
   "tokens": 745
  },
  "pages/tutorials/ai-frame-interpolation": {
-  "title": "What Is AI Frame Interpolation? How Video FPS Smoothing Works",
+  "title": "What Is Frame Interpolation? How AI FPS Smoothing Works",
   "kind": "page",
   "keywords": [
    "tutorials ai-frame-interpolation",
@@ -829,10 +829,10 @@
    "AI FPS converter",
    "video motion smoothing"
   ],
-  "tokens": 2024
+  "tokens": 2008
  },
  "pages/tutorials/aperture": {
-  "title": "How to Edit a Photo with Aperture | Media Manipulator Tutorial",
+  "title": "How to Edit a Photo with Aperture",
   "kind": "page",
   "keywords": [
    "tutorials aperture",
@@ -845,10 +845,10 @@
    "photo masks",
    "heal blemishes online"
   ],
-  "tokens": 4019
+  "tokens": 4004
  },
  "pages/tutorials/audio/getting-started": {
-  "title": "Getting Started with Audio Conversion | Media Manipulator Tutorial",
+  "title": "Getting Started with Audio Conversion",
   "kind": "page",
   "keywords": [
    "tutorials audio getting-started",
@@ -860,10 +860,10 @@
    "audio cleanup",
    "compress audio"
   ],
-  "tokens": 1771
+  "tokens": 1763
  },
  "pages/tutorials/content-studio": {
-  "title": "How to Use Darkroom: Multi-Track Video Editing in Your Browser",
+  "title": "How to Edit a Video in the Browser with Darkroom",
   "kind": "page",
   "keywords": [
    "tutorials content-studio",
@@ -878,10 +878,10 @@
    "text overlay video",
    "export mp4"
   ],
-  "tokens": 1807
+  "tokens": 1780
  },
  "pages/tutorials/image/getting-started": {
-  "title": "Getting Started with Image Conversion | Media Manipulator Tutorial",
+  "title": "Getting Started with Image Conversion",
   "kind": "page",
   "keywords": [
    "tutorials image getting-started",
@@ -893,10 +893,10 @@
    "crop image",
    "remove EXIF metadata"
   ],
-  "tokens": 1799
+  "tokens": 1791
  },
  "pages/tutorials/motion": {
-  "title": "How to Animate an SVG with Motion | Media Manipulator Tutorial",
+  "title": "How to Animate an SVG with Motion",
   "kind": "page",
   "keywords": [
    "tutorials motion",
@@ -910,10 +910,10 @@
    "keyframe animation",
    "easing curve"
   ],
-  "tokens": 1626
+  "tokens": 1615
  },
  "pages/tutorials/video/getting-started": {
-  "title": "Getting Started with Video Conversion | Media Manipulator Tutorial",
+  "title": "Getting Started with Video Conversion",
   "kind": "page",
   "keywords": [
    "tutorials video getting-started",
@@ -925,7 +925,7 @@
    "trim video",
    "transcribe video"
   ],
-  "tokens": 1906
+  "tokens": 1898
  },
  "pages/voices": {
   "title": "Voices",
@@ -2667,7 +2667,7 @@
    "export mp4",
    "online video timeline"
   ],
-  "tokens": 2973
+  "tokens": 3062
  },
  "tools/convert-audio-to-flac": {
   "title": "Convert Audio to FLAC",
@@ -3619,7 +3619,7 @@
    "remove EXIF online",
    "IPTC remover"
   ],
-  "tokens": 2715
+  "tokens": 2672
  },
  "tools/remove-object-from-photo": {
   "title": "Remove Object from Photo",
