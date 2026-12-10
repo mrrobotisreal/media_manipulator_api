@@ -261,3 +261,34 @@ func TestPurgeToolFeedbackTextNullsOnly(t *testing.T) {
 		t.Errorf("must be a bounded UPDATE: %s", sql)
 	}
 }
+
+// MM208: the connector rules sweep by one cutoff each and never touch a live
+// grant (not revoked, refresh token not run out, connected).
+func TestConnectorPurgeRulesSQL(t *testing.T) {
+	for rule, want := range map[string]string{
+		PurgeConnectorCalls:    "created_at < $1",
+		PurgeConnectorTokens:   "expires_at < $1",
+		PurgeConnectorSessions: "expires_at < $1",
+	} {
+		if r, ok := purgeRules[rule]; !ok || r.where != want || r.set != "" {
+			t.Errorf("%s = %+v", rule, r)
+		}
+	}
+	g := purgeRules[PurgeConnectorGrants]
+	for _, want := range []string{"revoked_at IS NOT NULL AND revoked_at < $1", "refresh_expires_at IS NOT NULL AND refresh_expires_at < $1", "connected_at IS NULL AND created_at < $1"} {
+		if !strings.Contains(g.where, want) {
+			t.Errorf("connector_grants where is missing %q", want)
+		}
+	}
+}
+
+// MM208: account deletion removes the connector rows, probing the tables first.
+func TestConnectorDeleteSQL(t *testing.T) {
+	if !strings.Contains(connectorDeleteUserGrantsSQL, "DELETE FROM mm_connector_grants WHERE user_id = $1::uuid") ||
+		!strings.Contains(connectorDeleteUserCallsSQL, "DELETE FROM mm_connector_calls WHERE user_id = $1::uuid") {
+		t.Error("account deletion must delete the user's grants and calls")
+	}
+	if strings.Contains(connectorExportSQL, "hash") {
+		t.Error("the export must not read a hash column")
+	}
+}
