@@ -128,6 +128,7 @@ func TestLimitsAreMonotonic(t *testing.T) {
 		{"PhotoMaxMegapixels", func(l Limits) int64 { return int64(l.PhotoMaxMegapixels) }},
 		{"PhotoBatch", func(l Limits) int64 { return int64(l.PhotoBatch) }},
 		{"PhotoPresets", func(l Limits) int64 { return unlimitedHigh(l.PhotoPresets) }},     // MM103
+		{"PhotoContentLayers", func(l Limits) int64 { return int64(l.PhotoContentLayers) }}, // MM221
 		{"AssistantTurns", func(l Limits) int64 { return unlimitedHigh(l.AssistantTurns) }}, // MM104
 		// Motion (MM43).
 		{"VectorExportsPerDay", func(l Limits) int64 { return unlimitedHigh(l.VectorExportsPerDay) }},
@@ -198,9 +199,10 @@ func TestProRow(t *testing.T) {
 	same.VectorMaxDurationMs, same.VectorVideo = pro.VectorMaxDurationMs, pro.VectorVideo
 	// MM95: Pro's own Aperture row (unlimited projects, batch 25).
 	same.PhotoProjects, same.PhotoMaxMegapixels, same.PhotoBatch = pro.PhotoProjects, pro.PhotoMaxMegapixels, pro.PhotoBatch
-	same.PhotoPresets = pro.PhotoPresets           // MM103
-	same.CaptionLooksSaved = pro.CaptionLooksSaved // MM122: unlimited vs 10
-	same.AssistantTurns = pro.AssistantTurns       // MM104: Medi 150 vs 50
+	same.PhotoPresets = pro.PhotoPresets             // MM103
+	same.PhotoContentLayers = pro.PhotoContentLayers // MM221 (32 both)
+	same.CaptionLooksSaved = pro.CaptionLooksSaved   // MM122: unlimited vs 10
+	same.AssistantTurns = pro.AssistantTurns         // MM104: Medi 150 vs 50
 	// MM74: Pro's own summary row (96 frames, deep synthesis).
 	same.SummaryMaxFrames, same.SummaryDeep = pro.SummaryMaxFrames, pro.SummaryDeep
 	// MM77: Pro has its own voices row (design VOICES.md §4.3).
@@ -267,7 +269,7 @@ func TestPublishedMatrix(t *testing.T) {
 			ResultRetentionHours: 24, AdsRemoved: false,
 			VectorExportsPerDay: 2, VectorFormats: "svg_animated", VectorProjects: 1,
 			VectorMaxDurationMs: 10000,
-			PhotoProjects:       0, PhotoMaxMegapixels: 12, PhotoBatch: 0, PhotoPresets: 0, // MM95, MM103
+			PhotoProjects:       0, PhotoMaxMegapixels: 12, PhotoBatch: 0, PhotoPresets: 0, PhotoContentLayers: 8, // MM95, MM103, MM221
 		},
 		TierFree: {
 			OpsPerDay: 30, AIOpsPerDay: 10, ExportsPerDay: 30,
@@ -278,7 +280,7 @@ func TestPublishedMatrix(t *testing.T) {
 			SummaryMaxFrames:    24, // MM74
 			VectorExportsPerDay: 5, VectorProjects: 3,
 			VectorFormats: "svg_animated,lottie,import_lottie,import_svg_vectorize",
-			PhotoProjects: 5, PhotoMaxMegapixels: 12, PhotoBatch: 3, PhotoPresets: 10, AssistantTurns: 5, // MM95, MM103, MM104
+			PhotoProjects: 5, PhotoMaxMegapixels: 12, PhotoBatch: 3, PhotoPresets: 10, PhotoContentLayers: 8, AssistantTurns: 5, // MM95, MM103, MM221, MM104
 		},
 		TierPremium: {
 			OpsPerDay: 300, AIOpsPerDay: 100, ExportsPerDay: 300,
@@ -290,7 +292,7 @@ func TestPublishedMatrix(t *testing.T) {
 			VectorExportsPerDay: 30, VectorProjects: 25,
 			VectorFormats: "svg_animated,lottie,react_tsx,js_ts,flutter,gif,import_lottie,import_svg_vectorize",
 			VectorVideo:   VectorVideo{MaxHeight: 720, MaxSeconds: 15},
-			PhotoProjects: 50, PhotoMaxMegapixels: 120, PhotoBatch: 10, PhotoPresets: 100, AssistantTurns: 50, // MM95, MM103, MM104
+			PhotoProjects: 50, PhotoMaxMegapixels: 120, PhotoBatch: 10, PhotoPresets: 100, PhotoContentLayers: 32, AssistantTurns: 50, // MM95, MM103, MM221, MM104
 			CaptionWordEdit: true, CaptionLooksSaved: 10, // MM122
 		},
 		TierPro: {
@@ -305,7 +307,7 @@ func TestPublishedMatrix(t *testing.T) {
 			VectorExportsPerDay: 150, VectorProjects: Unlimited,
 			VectorFormats: "svg_animated,lottie,react_tsx,js_ts,flutter,gif,png_sequence,mp4,webm,import_lottie,import_svg_vectorize",
 			VectorVideo:   VectorVideo{MaxHeight: 2160, MaxFps: 60, MaxSeconds: 60},
-			PhotoProjects: Unlimited, PhotoMaxMegapixels: 120, PhotoBatch: 25, PhotoPresets: Unlimited, AssistantTurns: 150, // MM95, MM103, MM104
+			PhotoProjects: Unlimited, PhotoMaxMegapixels: 120, PhotoBatch: 25, PhotoPresets: Unlimited, PhotoContentLayers: 32, AssistantTurns: 150, // MM95, MM103, MM221, MM104
 			CaptionWordEdit: true, CaptionLooksSaved: Unlimited, // MM122
 		},
 	}
@@ -623,6 +625,24 @@ func TestPhotoPresetsTierLadder(t *testing.T) {
 	t.Setenv("TIER_ANON_PHOTO_PRESETS", "0")
 	r = testRegistry(t)
 	if r.For(TierFree).PhotoPresets != 7 || r.For(TierAnonymous).PhotoPresets != 0 {
+		t.Error("env overrides not honoured")
+	}
+}
+
+// MM221: content (text) layers per Aperture doc, 8 / 8 / 32 / 32 (Mitch,
+// 2026-12-10); operator as Pro; env overrides.
+func TestPhotoContentLayersTierLadder(t *testing.T) {
+	r := testRegistry(t)
+	want := map[Tier]int{TierAnonymous: 8, TierFree: 8, TierPremium: 32, TierPro: 32, TierOperator: 32}
+	for tier, w := range want {
+		if got := r.For(tier).PhotoContentLayers; got != w {
+			t.Errorf("%s photoContentLayers = %d, want %d", tier, got, w)
+		}
+	}
+	t.Setenv("TIER_FREE_PHOTO_CONTENT_LAYERS", "4")
+	t.Setenv("TIER_PRO_PHOTO_CONTENT_LAYERS", "16")
+	r = testRegistry(t)
+	if r.For(TierFree).PhotoContentLayers != 4 || r.For(TierPro).PhotoContentLayers != 16 {
 		t.Error("env overrides not honoured")
 	}
 }

@@ -124,6 +124,10 @@ type Limits struct {
 	// anonymous 0: guests keep presets in the browser only). Presets are settings:
 	// no quota is charged.
 	PhotoPresets int `json:"photoPresets"`
+	// PhotoContentLayers (MM221) is the content (text) layers per Aperture doc
+	// (TIER_<T>_PHOTO_CONTENT_LAYERS, 8/8/32/32). The sanitizer's hard ceiling
+	// is photo.MaxContentLayers (32); the editor itself stays free.
+	PhotoContentLayers int `json:"photoContentLayers"`
 
 	// Darkroom caption depth (MM122, design DARKROOM_OUTPUTS_AND_CAPTIONS.md
 	// §6.4). CaptionWordEdit unlocks the per-word timing and emphasis editor
@@ -222,7 +226,7 @@ func New(cfg *config.Config) *Registry {
 			VectorFormats:         NewFormatSet(cfg.TierAnonVectorFormats...),
 			VectorProjects:        cfg.TierAnonVectorProjects,
 			VectorMaxDurationMs:   cfg.TierAnonVectorMaxDurationMs,
-			PhotoProjects:         cfg.TierAnonPhotoProjects, PhotoMaxMegapixels: cfg.TierAnonPhotoMaxMegapixels, PhotoBatch: cfg.TierAnonPhotoBatch, PhotoPresets: cfg.TierAnonPhotoPresets,
+			PhotoProjects:         cfg.TierAnonPhotoProjects, PhotoMaxMegapixels: cfg.TierAnonPhotoMaxMegapixels, PhotoBatch: cfg.TierAnonPhotoBatch, PhotoPresets: cfg.TierAnonPhotoPresets, PhotoContentLayers: cfg.TierAnonPhotoContentLayers,
 			CaptionWordEdit: cfg.TierAnonCaptionWordEdit, CaptionLooksSaved: cfg.TierAnonCaptionLooks,
 			VectorVideo: VectorVideo{
 				MaxHeight: cfg.TierAnonVectorVideoMaxHeight, MaxFps: cfg.TierAnonVectorVideoMaxFps, MaxSeconds: cfg.TierAnonVectorVideoMaxSeconds,
@@ -248,7 +252,7 @@ func New(cfg *config.Config) *Registry {
 			VectorFormats:       NewFormatSet(cfg.TierFreeVectorFormats...),
 			VectorProjects:      cfg.TierFreeVectorProjects,
 			VectorMaxDurationMs: cfg.TierFreeVectorMaxDurationMs,
-			PhotoProjects:       cfg.TierFreePhotoProjects, PhotoMaxMegapixels: cfg.TierFreePhotoMaxMegapixels, PhotoBatch: cfg.TierFreePhotoBatch, PhotoPresets: cfg.TierFreePhotoPresets,
+			PhotoProjects:       cfg.TierFreePhotoProjects, PhotoMaxMegapixels: cfg.TierFreePhotoMaxMegapixels, PhotoBatch: cfg.TierFreePhotoBatch, PhotoPresets: cfg.TierFreePhotoPresets, PhotoContentLayers: cfg.TierFreePhotoContentLayers,
 			CaptionWordEdit: cfg.TierFreeCaptionWordEdit, CaptionLooksSaved: cfg.TierFreeCaptionLooks,
 			VectorVideo: VectorVideo{
 				MaxHeight: cfg.TierFreeVectorVideoMaxHeight, MaxFps: cfg.TierFreeVectorVideoMaxFps, MaxSeconds: cfg.TierFreeVectorVideoMaxSeconds,
@@ -271,7 +275,7 @@ func New(cfg *config.Config) *Registry {
 			VectorFormats:         NewFormatSet(cfg.TierPremiumVectorFormats...),
 			VectorProjects:        cfg.TierPremiumVectorProjects,
 			VectorMaxDurationMs:   cfg.TierPremiumVectorMaxDurationMs,
-			PhotoProjects:         cfg.TierPremiumPhotoProjects, PhotoMaxMegapixels: cfg.TierPremiumPhotoMaxMegapixels, PhotoBatch: cfg.TierPremiumPhotoBatch, PhotoPresets: cfg.TierPremiumPhotoPresets,
+			PhotoProjects:         cfg.TierPremiumPhotoProjects, PhotoMaxMegapixels: cfg.TierPremiumPhotoMaxMegapixels, PhotoBatch: cfg.TierPremiumPhotoBatch, PhotoPresets: cfg.TierPremiumPhotoPresets, PhotoContentLayers: cfg.TierPremiumPhotoContentLayers,
 			CaptionWordEdit: cfg.TierPremiumCaptionWordEdit, CaptionLooksSaved: cfg.TierPremiumCaptionLooks,
 			VectorVideo: VectorVideo{
 				MaxHeight: cfg.TierPremiumVectorVideoMaxHeight, MaxFps: cfg.TierPremiumVectorVideoMaxFps, MaxSeconds: cfg.TierPremiumVectorVideoMaxSeconds,
@@ -298,7 +302,7 @@ func New(cfg *config.Config) *Registry {
 			VectorFormats:       NewFormatSet(cfg.TierProVectorFormats...),
 			VectorProjects:      cfg.TierProVectorProjects,
 			VectorMaxDurationMs: cfg.TierProVectorMaxDurationMs,
-			PhotoProjects:       cfg.TierProPhotoProjects, PhotoMaxMegapixels: cfg.TierProPhotoMaxMegapixels, PhotoBatch: cfg.TierProPhotoBatch, PhotoPresets: cfg.TierProPhotoPresets,
+			PhotoProjects:       cfg.TierProPhotoProjects, PhotoMaxMegapixels: cfg.TierProPhotoMaxMegapixels, PhotoBatch: cfg.TierProPhotoBatch, PhotoPresets: cfg.TierProPhotoPresets, PhotoContentLayers: cfg.TierProPhotoContentLayers,
 			CaptionWordEdit: cfg.TierProCaptionWordEdit, CaptionLooksSaved: cfg.TierProCaptionLooks,
 			VectorVideo: VectorVideo{
 				MaxHeight: cfg.TierProVectorVideoMaxHeight, MaxFps: cfg.TierProVectorVideoMaxFps, MaxSeconds: cfg.TierProVectorVideoMaxSeconds,

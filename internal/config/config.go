@@ -388,6 +388,10 @@ type Config struct {
 	// anonymous 0 (guests keep presets in the browser). PROPOSED numbers (Mitch has
 	// not confirmed): 0 / 10 / 100 / unlimited.
 	TierAnonPhotoPresets, TierFreePhotoPresets, TierPremiumPhotoPresets, TierProPhotoPresets int
+	// TierXPhotoContentLayers (MM221): text (later shape and image) layers per
+	// Aperture doc, 8 / 8 / 32 / 32 (Mitch, 2026-12-10). 32 is the sanitizer's
+	// hard ceiling (photo.MaxContentLayers); a higher value has no effect.
+	TierAnonPhotoContentLayers, TierFreePhotoContentLayers, TierPremiumPhotoContentLayers, TierProPhotoContentLayers int
 	// RateLimitPhotoPresets*: the photo_presets bucket (POST /api/photo/presets and
 	// its thumbnail upload).
 	RateLimitPhotoPresetsPerSessionPerHour int
@@ -971,6 +975,9 @@ func Load() *Config {
 		TierAnonPhotoPresets:                   getEnvIntDefault("TIER_ANON_PHOTO_PRESETS", 0),
 		TierFreePhotoPresets:                   getEnvIntDefault("TIER_FREE_PHOTO_PRESETS", 10),
 		TierPremiumPhotoPresets:                getEnvIntDefault("TIER_PREMIUM_PHOTO_PRESETS", 100),
+		TierAnonPhotoContentLayers:             getEnvIntDefault("TIER_ANON_PHOTO_CONTENT_LAYERS", 8),
+		TierFreePhotoContentLayers:             getEnvIntDefault("TIER_FREE_PHOTO_CONTENT_LAYERS", 8),
+		TierPremiumPhotoContentLayers:          getEnvIntDefault("TIER_PREMIUM_PHOTO_CONTENT_LAYERS", 32),
 		RateLimitPhotoPresetsPerSessionPerHour: getEnvInt("RATE_LIMIT_PHOTO_PRESETS_PER_SESSION_PER_HOUR", 200),
 		RateLimitPhotoPresetsPerIPPerHour:      getEnvInt("RATE_LIMIT_PHOTO_PRESETS_PER_IP_PER_HOUR", 400),
 		TierAnonPhotoBatch:                     getEnvIntDefault("TIER_ANON_PHOTO_BATCH", 0),
@@ -1245,6 +1252,7 @@ func applyProTierDefaults(c *Config) {
 	c.TierProPhotoBatch = getEnvIntDefault("TIER_PRO_PHOTO_BATCH", 25)
 	// MM103: Pro saves unlimited presets (proposed; env-overridable).
 	c.TierProPhotoPresets = getEnvIntDefault("TIER_PRO_PHOTO_PRESETS", -1)
+	c.TierProPhotoContentLayers = getEnvIntDefault("TIER_PRO_PHOTO_CONTENT_LAYERS", 32)
 }
 
 // clampDuration bounds d to [lo, hi].
