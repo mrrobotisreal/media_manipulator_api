@@ -25,11 +25,15 @@ import (
 // answers (POST), then sends the browser back to /connect/authorize/<id>,
 // where authenticate finishes it: a code to the app, or access_denied.
 //
-// The browser that started the sign-in gets a cookie on the API's host; the
-// finish refuses a browser without it, so a consent link someone else started
-// cannot be approved into their AI app from this account.
+// Consent phishing (someone starts a sign-in in their own AI app and sends
+// the consent link to a victim): the finish needs two things from the same
+// browser: the cookie the API set on the browser that STARTED the sign-in, and
+// the one-time approval token that only the browser that APPROVED it received
+// (in the consent POST's answer). The starter lacks the token, the victim
+// lacks the cookie, and a failed finish ends the sign-in for both.
 
 const (
+	storeApproval   = "mm_approval"
 	storeBinding    = "mm_binding"
 	bindingCookie   = "mm_connect_"
 	decisionApprove = "approve"
@@ -44,22 +48,28 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, as *goidc.
 	}
 	decision, _ := as.Store[storeDecision].(string)
 	if decision == "" {
-		// First pass: bind the sign-in to this browser and go to the consent page.
-		nonce := randomSecret(24)
-		as.Store[storeBinding] = HashSecret(nonce)
-		as.Store[storeClientName] = c.Name
-		http.SetCookie(w, &http.Cookie{
-			Name: bindingCookie + HashSecret(as.ID)[:16], Value: nonce, Path: authorizeCallbackPrefix,
-			MaxAge: 1800, HttpOnly: true, Secure: strings.HasPrefix(s.issuer, "https://"), SameSite: http.SameSiteLaxMode,
-		})
+		// First pass: bind the sign-in to this browser (once; a second visit
+		// to the address cannot move it) and go to the consent page.
+		if _, bound := as.Store[storeBinding].(string); !bound {
+			nonce := randomSecret(24)
+			as.Store[storeBinding] = HashSecret(nonce)
+			as.Store[storeClientName] = c.Name
+			http.SetCookie(w, &http.Cookie{
+				Name: bindingCookie + HashSecret(as.ID)[:16], Value: nonce, Path: authorizeCallbackPrefix,
+				MaxAge: 1800, HttpOnly: true, Secure: strings.HasPrefix(s.issuer, "https://"), SameSite: http.SameSiteLaxMode,
+			})
+		}
 		http.Redirect(w, r, s.consentURL(as.ID), http.StatusFound)
 		return goidc.StatusPending, nil
 	}
 
 	want, _ := as.Store[storeBinding].(string)
 	ck, err := r.Cookie(bindingCookie + HashSecret(as.ID)[:16])
-	if err != nil || want == "" || subtle.ConstantTimeCompare([]byte(HashSecret(ck.Value)), []byte(want)) != 1 {
-		return goidc.StatusFailure, goidc.NewError(goidc.ErrorCodeAccessDenied, "the sign-in was finished in a different browser from the one that started it")
+	wantApproval, _ := as.Store[storeApproval].(string)
+	approval := r.URL.Query().Get("approval")
+	if err != nil || want == "" || subtle.ConstantTimeCompare([]byte(HashSecret(ck.Value)), []byte(want)) != 1 ||
+		wantApproval == "" || subtle.ConstantTimeCompare([]byte(HashSecret(approval)), []byte(wantApproval)) != 1 {
+		return goidc.StatusFailure, goidc.NewError(goidc.ErrorCodeAccessDenied, "the sign-in was not started and approved in the same browser")
 	}
 	http.SetCookie(w, &http.Cookie{Name: ck.Name, Value: "", Path: authorizeCallbackPrefix, MaxAge: -1, HttpOnly: true,
 		Secure: strings.HasPrefix(s.issuer, "https://"), SameSite: http.SameSiteLaxMode})
@@ -197,7 +207,9 @@ func (s *Server) ConsentDecision(c *gin.Context) {
 		return
 	}
 	u := userOf(c)
+	approval := randomSecret(24)
 	as.Store[storeDecision] = b.Decision
+	as.Store[storeApproval] = HashSecret(approval)
 	if b.Decision == decisionApprove {
 		as.Store[storeUserID] = u.ID
 		as.Subject = u.ID
@@ -208,7 +220,7 @@ func (s *Server) ConsentDecision(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "store_unavailable"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"redirect": s.issuer + authorizeCallbackPrefix + url.PathEscape(b.Session)})
+	c.JSON(http.StatusOK, gin.H{"redirect": s.issuer + authorizeCallbackPrefix + url.PathEscape(b.Session) + "?approval=" + url.QueryEscape(approval)})
 }
 
 // grantView is one connected app on the account screen.
