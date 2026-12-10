@@ -13,7 +13,7 @@ Turn an MP3, WAV, M4A or any recording into text, captions or JSON with AI speec
 
 ## Details
 
-Interviews, lectures, voice memos and meeting recordings are far more useful as text: searchable, quotable, translatable. Media Manipulator transcribes audio with a Whisper model on a GPU server we operate, so your recording never leaves our infrastructure, and returns plain text, VTT or SRT captions, or a JSON transcript with word timestamps.
+Interviews, lectures, voice memos and meeting recordings are far more useful as text: searchable, quotable, translatable. Media Manipulator transcribes audio with a Whisper model on a GPU server we operate, so your recording never leaves our infrastructure, and returns plain text, VTT or SRT captions, or a JSON transcript with a start and an end time for each segment.
 ### What it does
 - Transcribes MP3, WAV, M4A, OGG, FLAC and other audio with Whisper.
 - Outputs plain text, VTT, SRT or JSON with timestamps.
@@ -45,7 +45,7 @@ A: Very good on clear speech. Background noise, crosstalk and heavy accents lowe
 Q: Is my recording sent to OpenAI?
 A: No. The model runs on our own GPU server.
 Q: Can I get speaker labels?
-A: Not yet. The JSON output has word-level timestamps you can segment by.
+A: Not yet. Each segment in the JSON output has a start and an end time.
 Q: Does this count against my allowance?
 A: Yes, as one AI job on the AI allowance, which is separate from the everyday one. Failed jobs are not counted.
 

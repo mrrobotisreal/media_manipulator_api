@@ -3917,7 +3917,7 @@
    "transcribe voice memo",
    "free audio transcription"
   ],
-  "tokens": 1136
+  "tokens": 1143
  },
  "tools/transcribe-video": {
   "title": "Transcribe Video",
