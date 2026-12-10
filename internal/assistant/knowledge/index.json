@@ -26,6 +26,43 @@
   ],
   "tokens": 1124
  },
+ "editors/photo/compose-text": {
+  "title": "Aperture Compose mode: text layers on a photo",
+  "kind": "editor",
+  "keywords": [
+   "text",
+   "add text",
+   "text on photo",
+   "caption",
+   "title",
+   "watermark",
+   "date stamp",
+   "quote",
+   "meme",
+   "thumbnail text",
+   "font",
+   "fonts",
+   "outline",
+   "stroke",
+   "drop shadow",
+   "text background",
+   "compose",
+   "compose mode",
+   "move text",
+   "rotate text",
+   "arabic",
+   "hebrew",
+   "chinese",
+   "korean",
+   "hindi",
+   "animated text",
+   "logo",
+   "svg",
+   "collage",
+   "psd text"
+  ],
+  "tokens": 1684
+ },
  "editors/photo/detail": {
   "title": "Aperture detail: sharpen, noise, blur, clarity, texture, dehaze, vignette, grain",
   "kind": "editor",
@@ -78,7 +115,7 @@
    "maximize compatibility",
    "flattened"
   ],
-  "tokens": 878
+  "tokens": 916
  },
  "editors/photo/effects-lut": {
   "title": "Aperture LUTs and effects: LUT, invert, posterize, threshold, gamma",

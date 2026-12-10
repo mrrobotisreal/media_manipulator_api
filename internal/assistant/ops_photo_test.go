@@ -26,6 +26,10 @@ func TestPhotoOpsSchemaAcceptsAndRefuses(t *testing.T) {
 		"set mask":          `[{"op":"set_mask","layerId":"a","components":[{"kind":"gradient","from":{"x":0.5,"y":0.55},"to":{"x":0.5,"y":0.1}},{"kind":"luminosity","lo":0.7,"hi":1}],"combine":"intersect","feather":10}]`,
 		"move and remove":   `[{"op":"move_layer","layerId":"a","toIndex":0},{"op":"remove_layer","layerId":"b"}]`,
 		"curves nested obj": `[{"op":"add_layer","type":"curves","params":{"master":{"points":[{"x":0,"y":0},{"x":0.25,"y":0.2},{"x":0.75,"y":0.8},{"x":1,"y":1}]}}}]`,
+		// MM221: text layers.
+		"add text":       `[{"op":"add_text","text":"Lake Bled, 2026","family":"Playfair Display","bold":true,"size":0.05,"fill":"#FFFFFF","position":"bottom_right","shadow":true}]`,
+		"add text min":   `[{"op":"add_text","text":"Hello"}]`,
+		"update content": `[{"op":"update_content","layerId":"text1","text":"New line","rotate":-8,"blend":"screen","opacity":0.7}]`,
 	}
 	for name, ops := range good {
 		if err := v.Validate("photo", json.RawMessage(ops)); err != nil {
@@ -47,6 +51,14 @@ func TestPhotoOpsSchemaAcceptsAndRefuses(t *testing.T) {
 		"bad layer id":      `[{"op":"remove_layer","layerId":"../x"}]`,
 		"bad grey range":    `[{"op":"grey_except","ranges":["crimson"]}]`,
 		"too many ops (25)": "[" + strings.TrimSuffix(strings.Repeat(`{"op":"auto_tone"},`, 25), ",") + "]",
+		"empty text":        `[{"op":"add_text","text":""}]`,
+		"unknown family":    `[{"op":"add_text","text":"x","family":"Comic Sans MS"}]`,
+		"text too big":      `[{"op":"add_text","text":"x","size":0.9}]`,
+		"bad position":      `[{"op":"add_text","text":"x","position":"middle_left"}]`,
+		"model outlines":    `[{"op":"add_text","text":"x","shaped":{"v":1}}]`,
+		"add_image":         `[{"op":"add_image","url":"https://example.com/logo.png"}]`,
+		"update no fields":  `[{"op":"update_content","layerId":"text1"}]`,
+		"adjust blend text": `[{"op":"update_content","layerId":"text1","blend":"luminosity"}]`,
 	}
 	for name, ops := range bad {
 		if err := v.Validate("photo", json.RawMessage(ops)); err == nil {

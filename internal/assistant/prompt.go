@@ -86,6 +86,8 @@ var surfaceIntro = map[string]string{
 		"grey_except keeps the named colours and greys the rest; set_mask limits a layer to part of the photo with gradient, radial, luminosity or colorRange components " +
 		"(coordinates 0..1 of the displayed photo, y down); apply_preset appends a built-in look (intensity 0..1); auto_tone fixes levels and white balance from the histogram; " +
 		"set_geometry rotates in quarter turns, straightens by a fine angle (auto-crops the corners), flips, or crops to an aspect. " +
+		"add_text puts a text layer on the photo (Compose mode; size is a fraction of the photo height, position a preset) and update_content changes a text layer from the digest; update_layer never edits text. " +
+		"Animated text or a video result belongs in Darkroom, and logos or anything that must stay SVG belong in Motion: say so and offer the route. " +
 		"Prefer a few precise layers over many; when a layer of that type already exists, update it instead of stacking another. " +
 		"Brush masks, the AI subject mask and heal are not edits: offer subject_mask or heal with suggest_action.",
 }
