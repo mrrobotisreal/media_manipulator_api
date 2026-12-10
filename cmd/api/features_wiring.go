@@ -9,12 +9,15 @@ import (
 // handlers that decide whether /api/reviews/* and /api/feedback/* mount, so
 // the endpoint can never say "on" for a route that is not there. main builds
 // both handlers before setupRouter; nil (tests) reports off, as it mounts
-// nothing. Speakers (MM200) is TRANSCRIBE_SPEAKERS_ENABLED, the same cfg
-// value /upload checks before it accepts speaker labels; nil cfg reports off.
+// nothing. Stems6 (MM201) is the same cfg value /upload checks before it
+// accepts a six-stem split, and Speakers (MM200) is TRANSCRIBE_SPEAKERS_ENABLED,
+// the same cfg value /upload checks before it accepts speaker labels; nil cfg
+// reports off for both.
 func publicFeatures(cfg *config.Config) handlers.Features {
 	return handlers.Features{
 		Reviews:  reviewHandler.Enabled(),
 		Feedback: feedbackHandler.Enabled(),
+		Stems6:   cfg != nil && cfg.Demucs6SEnabled,
 		Speakers: cfg != nil && cfg.TranscribeSpeakersEnabled,
 	}
 }

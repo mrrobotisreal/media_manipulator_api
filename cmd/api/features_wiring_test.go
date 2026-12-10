@@ -51,10 +51,10 @@ func TestFeaturesRouteReportsBothSwitchStates(t *testing.T) {
 		reviews, feedback bool
 		want              string
 	}{
-		{false, false, `{"reviews":false,"feedback":false,"speakers":false}`},
-		{false, true, `{"reviews":false,"feedback":true,"speakers":false}`},
-		{true, false, `{"reviews":true,"feedback":false,"speakers":false}`},
-		{true, true, `{"reviews":true,"feedback":true,"speakers":false}`},
+		{false, false, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false}`},
+		{false, true, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false}`},
+		{true, false, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false}`},
+		{true, true, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false}`},
 	}
 	for _, tc := range cases {
 		cfg := config.Load()
@@ -101,7 +101,7 @@ func TestFeaturesRouteNeedsNoAuth(t *testing.T) {
 		"signed in":     {"Authorization": "Bearer good"},
 	} {
 		w := getFeatures(r, h)
-		if w.Code != http.StatusOK || w.Body.String() != `{"reviews":false,"feedback":true,"speakers":false}` {
+		if w.Code != http.StatusOK || w.Body.String() != `{"reviews":false,"feedback":true,"stems6":false,"speakers":false}` {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 		if w.Header().Get("Set-Cookie") != "" {
@@ -134,7 +134,7 @@ func TestPublicFeaturesNilHandlersAreOff(t *testing.T) {
 	prevH, prevF := reviewHandler, feedbackHandler
 	t.Cleanup(func() { reviewHandler, feedbackHandler = prevH, prevF })
 	reviewHandler, feedbackHandler = nil, nil
-	if f := publicFeatures(nil); f.Reviews || f.Feedback || f.Speakers {
+	if f := publicFeatures(nil); f.Reviews || f.Feedback || f.Stems6 || f.Speakers {
 		t.Fatalf("nil handlers = %+v", f)
 	}
 }

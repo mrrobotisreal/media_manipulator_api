@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/mrrobotisreal/media_manipulator_api/internal/burst/manifest"
 )
 
 // Kind coverage (MM94 slot-card pattern): every Kind the services package can
@@ -83,7 +85,7 @@ func TestProfiles_KindCoverage(t *testing.T) {
 	if len(missing) > 0 {
 		t.Fatalf("GPU Kinds with no burst profile row (add them, burstable or Never): %v", missing)
 	}
-	for _, want := range []string{"remove_background", "whisper-ct2", "whisper-ct2[analysis]", "rembg[photo]", "face_privacy", "demucs"} {
+	for _, want := range []string{"remove_background", "whisper-ct2", "whisper-ct2[analysis]", "rembg[photo]", "face_privacy", "demucs", "demucs[6s]"} {
 		if !found[want] {
 			t.Errorf("coverage scan never saw %q: scanner drifted", want)
 		}
@@ -132,5 +134,45 @@ func TestProfiles_CandidateOverride(t *testing.T) {
 	}
 	if got := CandidatesFor(p, map[string][]string{"AUDIO": {"g6e.xlarge"}}); got[0] != "g6e.xlarge" {
 		t.Fatal(got)
+	}
+}
+
+// MM201 decision 8. A Demucs stem split's whole -o folder comes back from a
+// rented machine (design §7.2: "Demucs: its -o dir"), so 2 and 4 stems keep
+// the demucs row: same model, same weights (955717e8-8726e21a.th) the audio
+// image already copies. A six-stem split runs htdemucs_6s, whose weights are
+// 5c90dfd2-34c22ccb.th: it must never rent a machine until the audio image's
+// path list copies that file, and must become burstable only by a deliberate
+// edit of this test when it does.
+func TestProfiles_SixStemDemucsFollowsTheAudioImage(t *testing.T) {
+	const fourSourceWeights = "955717e8-8726e21a.th"
+	const sixSourceWeights = "5c90dfd2-34c22ccb.th"
+	entries, err := manifest.Entries("audio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(file string) bool {
+		for _, e := range entries {
+			if strings.HasSuffix(e.Src, "/"+file) {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(fourSourceWeights) {
+		t.Fatalf("the audio image no longer copies %s; the 2/4-stem split cannot burst", fourSourceWeights)
+	}
+	if p, ok := Lookup("demucs"); !ok || p.Never || p.Family != FamilyAudio {
+		t.Errorf("demucs (vocal jobs, 2 and 4 stems) must stay a burstable audio row: %+v", p)
+	}
+	p, ok := Lookup("demucs[6s]")
+	if !ok {
+		t.Fatal("demucs[6s] has no row: it would fall to the demucs prefix rules or none at all")
+	}
+	if has(sixSourceWeights) {
+		t.Fatalf("the audio image now copies %s: make demucs[6s] a burstable audio row and update this test", sixSourceWeights)
+	}
+	if !p.Never || Burstable("demucs[6s]") {
+		t.Errorf("demucs[6s] must be a Never row while the image lacks %s: %+v", sixSourceWeights, p)
 	}
 }

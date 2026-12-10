@@ -35,6 +35,7 @@ import (
 	"github.com/mrrobotisreal/media_manipulator_api/internal/cleanup"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/cmdaudit"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/connector"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/db"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/email"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/geo"
@@ -42,7 +43,6 @@ import (
 	"github.com/mrrobotisreal/media_manipulator_api/internal/handlers"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/limits"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/logger"
-	"github.com/mrrobotisreal/media_manipulator_api/internal/mcpspike"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/metadata"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/metrics"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/middleware"
@@ -408,6 +408,14 @@ func main() {
 	if pool != nil {
 		contactHandler.SetOutbox(notifyoutbox.PoolWriter{Pool: pool})
 	}
+	// MM180: the app waitlist (POST /api/waitlist, confirm, unsubscribe) sends
+	// its double opt-in email through the same sender; links point at this API
+	// (PUBLIC_API_BASE_URL) and land on the site (EMAIL_PUBLIC_BASE_URL).
+	var waitStore handlers.WaitlistStore
+	if store.Enabled() {
+		waitStore = store
+	}
+	waitlistHandler = handlers.NewWaitlistHandler(waitStore, emailSender, cfg.PublicAPIBaseURL, cfg.EmailPublicBaseURL, logging)
 	accountHandler.SetMailer(emailSvc)
 	// MM149: reviews (/api/reviews, dark behind REVIEWS_ENABLED) and the first
 	// product-data admin group (/api/admin, off while API_ADMIN_EMAILS is empty).
@@ -419,8 +427,9 @@ func main() {
 	// MM164: tool feedback (/api/feedback + /api/admin/feedback), dark behind
 	// FEEDBACK_ENABLED until MM154 ships the legal copy.
 	feedbackHandler = newFeedbackWiring(cfg, store, jobManager, logging)
-	// MM184: the Darkroom agent spike (dark: MCP_SPIKE_ENABLED=false).
-	mcpSpikeHandler = newMCPSpikeWiring(cfg, tierRegistry, logging)
+	// MM208: the AI app connector (off: MCP_ENABLED unset; operators only
+	// while MCP_PUBLIC is unset). It replaced the MM184 spike.
+	connectorServer = newConnectorWiring(cfg, pool, store, tierRegistry, limiter, logging)
 	// MA23: push before email when PUSH_ENABLED; otherwise email only, as before.
 	jobManager.SetJobFinishedNotifier(buildJobNotifier(ctx, cfg, store, emailSvc, analyticsEmitter, metricsReg, logging, newFCMSender))
 	if cfg.EmailDigestInterval > 0 {
@@ -526,10 +535,11 @@ func newS3Client(cfg *config.Config) *s3.Client {
 func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandler, studioHandler *handlers.StudioHandler, vectorHandler *handlers.VectorHandler, videoRestoreHandler *handlers.VideoRestoreHandler, imageRestoreHandler *handlers.ImageRestoreHandler, documentScanHandler *handlers.DocumentScanHandler, accountHandler *handlers.AccountHandler, tierRegistry *tiers.Registry, restoreAuthVerifier middleware.TokenVerifier, firebaseVerifier middleware.TokenVerifier, drVerifier middleware.ClaimsVerifier, drDocsHandler *handlers.DrDocsHandler, drCommentsHandler *handlers.DrCommentsHandler, drFeedbackHandler *handlers.DrFeedbackHandler, drChatLabHandler *handlers.DrChatLabHandler, drTasksHandler *handlers.DrTasksHandler, drDesktopHandler *handlers.DrDesktopHandler, store *telemetry.Store, enricher *geo.Enricher, limiter *limits.Limiter, m *metrics.Registry, analyticsEmitter *analyticsemit.Emitter) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 
-	// gin.Default() with one change (MM184): the stdout request line skips the
-	// MCP spike endpoint, whose path carries the connector token.
+	// gin.Default() with one change (MM184, kept by MM208): the stdout request
+	// line skips the connector's sign-in continuation path, which carries the
+	// sign-in's id.
 	router := gin.New()
-	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: mcpspike.SkipLog}), gin.Recovery())
+	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: skipAccessLog}), gin.Recovery())
 	router.Use(requestDrain.Middleware())
 	_ = router.SetTrustedProxies([]string{"127.0.0.1", "::1"})
 
@@ -587,12 +597,13 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 		middleware.HeaderQuotaLimit, middleware.HeaderQuotaRemaining,
 		middleware.HeaderQuotaReset, middleware.HeaderTier, middleware.HeaderQuotaMetric,
 	}
-	router.Use(exceptMCPPath(cors.New(corsConfig)))
+	router.Use(exceptConnectorPaths(cors.New(corsConfig)))
 	router.Use(middleware.RequestContext())
 	router.Use(middleware.AccessLog(store, enricher))
-	// MM184: after the handler, the spike's MCP path is rewritten so the access
-	// log above never stores the connector token.
-	router.Use(mcpspike.RedactPath())
+	// MM208 (moved from the MM184 spike): after the handler, the connector's
+	// sign-in continuation path is rewritten so the access log above never
+	// stores the sign-in's id.
+	router.Use(connector.RedactPath())
 	router.Use(m.Middleware())
 	// MA08: identity and tier resolution run BEFORE the limiters so GlobalIPRPS
 	// can see a verified principal (authed burst) and Route can see the tier
@@ -685,6 +696,9 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 		// MM85: public contact form. Not in quotaRoutes (never charged); the
 		// `contact` bucket in routeLimitDispatcher limits it. nil (tests) mounts nothing.
 		handlers.RegisterContactRoutes(api, contactHandler)
+		// MM180: the app waitlist. Not in quotaRoutes (never charged); the
+		// `waitlist` bucket in routeLimitDispatcher limits POST /api/waitlist.
+		handlers.RegisterWaitlistRoutes(api, waitlistHandler)
 		// Conversion routes — register first so per-route rate limits can
 		// be layered onto specific groups.
 		handlers.RegisterConversionRoutes(api, conversionHandler)
@@ -746,11 +760,13 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 		// admin routes ride mountReviews' /api/admin group). Never quota-charged;
 		// the feedback_put / feedback_general buckets limit the writes.
 		mountFeedback(api)
-		// MM184 Darkroom agent spike: /api/mcp-spike/* only when
-		// MCP_SPIKE_ENABLED; 404 for everyone but operators (the MCP endpoint
-		// itself is reached only through an operator-minted token). Never
-		// quota-charged; tool calls are limited per token owner inside.
-		mountMCPSpike(api)
+		// MM208 AI app connector: /api/connector/* plus /mcp, /connect/* and
+		// the two /.well-known/oauth-* documents at the root, only when
+		// MCP_ENABLED; 404 for everyone but operators while MCP_PUBLIC is
+		// unset. Never quota-charged here: a tool call spends
+		// connectorCallsPerDay inside the connector, per user, after a per-app
+		// rate limit.
+		mountConnector(router, api)
 
 		// Double Raven partner portal document API. ALWAYS Firebase-gated and
 		// fail-closed via RequireDoubleRavenAuth (nil verifier -> 503; bad/missing
@@ -786,6 +802,11 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 
 	return router
 }
+
+// waitlistHandler serves /api/waitlist (MM180) and, on the admin group,
+// /api/admin/waitlist/summary; main builds it, setupRouter mounts it. nil
+// (tests) mounts nothing.
+var waitlistHandler *handlers.WaitlistHandler
 
 // contactHandler serves POST /api/contact (MM85); main builds it, setupRouter
 // mounts it. nil (tests) mounts nothing. A package variable like
@@ -1176,6 +1197,9 @@ func routeLimitDispatcher(cfg *config.Config, limiter *limits.Limiter, guard fun
 		// MM85: the public contact form mails a human; spam is the abuse
 		// surface, so a tight bucket (3/h/session, 10/h/IP by default).
 		{path: "/api/contact", routeKey: "contact", tool: "contact", sessionLimit: cfg.ContactPerSessionPerHour, ipLimit: cfg.ContactPerIPPerHour},
+		// MM180: the app waitlist sends a confirmation email to whatever address
+		// is typed, so the same tight shape as contact (3/h/session, 10/h/IP).
+		{path: handlers.WaitlistPath, routeKey: "waitlist", tool: "waitlist", sessionLimit: cfg.Waitlist.PerSessionPerHour, ipLimit: cfg.Waitlist.PerIPPerHour},
 	}
 	// MM32: the public share routes (descriptor + file, GET only) are limited like
 	// downloads' abuse surface: per IP, no session bucket (the viewer has none),

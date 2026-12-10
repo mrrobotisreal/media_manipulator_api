@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"time"
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/cmdaudit"
@@ -18,7 +19,8 @@ var photoHandler *handlers.PhotoHandler
 
 // newPhotoHandler wires Aperture (MM95): the project store (nil without a
 // database: routes then answer 503), the ImageMagick-backed ingest with its
-// PHOTO_INGEST_TIMEOUT_SECONDS budget, and the user-delete sweeper.
+// PHOTO_INGEST_TIMEOUT_SECONDS budget, the user-delete sweeper, and the
+// MM220 start-up check of ImageMagick's PSD reader.
 func newPhotoHandler(cfg *config.Config, store *telemetry.Store) *handlers.PhotoHandler {
 	var ps handlers.PhotoStore
 	if store.Enabled() {
@@ -26,6 +28,10 @@ func newPhotoHandler(cfg *config.Config, store *telemetry.Store) *handlers.Photo
 	}
 	ingest := services.NewPhotoIngest(time.Duration(cfg.PhotoIngestTimeoutSeconds) * time.Second)
 	h := handlers.NewPhotoHandler(ps, cfg, ingest, nil)
+	// MM220: ask ImageMagick once whether it reads PSD; the answer is logged
+	// ("photo: ImageMagick lists a PSD reader" / "lists no PSD reader") and
+	// decides whether Aperture accepts Photoshop files.
+	h.CheckPSDReader(context.Background(), nil)
 	if store.Enabled() {
 		h.SetPresetStore(store) // MM103
 	}

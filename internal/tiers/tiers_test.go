@@ -2,6 +2,7 @@ package tiers
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,8 +128,9 @@ func TestLimitsAreMonotonic(t *testing.T) {
 		{"PhotoProjects", func(l Limits) int64 { return unlimitedHigh(l.PhotoProjects) }},
 		{"PhotoMaxMegapixels", func(l Limits) int64 { return int64(l.PhotoMaxMegapixels) }},
 		{"PhotoBatch", func(l Limits) int64 { return int64(l.PhotoBatch) }},
-		{"PhotoPresets", func(l Limits) int64 { return unlimitedHigh(l.PhotoPresets) }},     // MM103
-		{"AssistantTurns", func(l Limits) int64 { return unlimitedHigh(l.AssistantTurns) }}, // MM104
+		{"PhotoPresets", func(l Limits) int64 { return unlimitedHigh(l.PhotoPresets) }},                 // MM103
+		{"AssistantTurns", func(l Limits) int64 { return unlimitedHigh(l.AssistantTurns) }},             // MM104
+		{"ConnectorCallsPerDay", func(l Limits) int64 { return unlimitedHigh(l.ConnectorCallsPerDay) }}, // MM208
 		// Motion (MM43).
 		{"VectorExportsPerDay", func(l Limits) int64 { return unlimitedHigh(l.VectorExportsPerDay) }},
 		{"VectorProjects", func(l Limits) int64 { return unlimitedHigh(l.VectorProjects) }},
@@ -198,9 +200,10 @@ func TestProRow(t *testing.T) {
 	same.VectorMaxDurationMs, same.VectorVideo = pro.VectorMaxDurationMs, pro.VectorVideo
 	// MM95: Pro's own Aperture row (unlimited projects, batch 25).
 	same.PhotoProjects, same.PhotoMaxMegapixels, same.PhotoBatch = pro.PhotoProjects, pro.PhotoMaxMegapixels, pro.PhotoBatch
-	same.PhotoPresets = pro.PhotoPresets           // MM103
-	same.CaptionLooksSaved = pro.CaptionLooksSaved // MM122: unlimited vs 10
-	same.AssistantTurns = pro.AssistantTurns       // MM104: Medi 150 vs 50
+	same.PhotoPresets = pro.PhotoPresets                 // MM103
+	same.CaptionLooksSaved = pro.CaptionLooksSaved       // MM122: unlimited vs 10
+	same.AssistantTurns = pro.AssistantTurns             // MM104: Medi 150 vs 50
+	same.ConnectorCallsPerDay = pro.ConnectorCallsPerDay // MM208: 600 vs 200
 	// MM74: Pro's own summary row (96 frames, deep synthesis).
 	same.SummaryMaxFrames, same.SummaryDeep = pro.SummaryMaxFrames, pro.SummaryDeep
 	// MM77: Pro has its own voices row (design VOICES.md §4.3).
@@ -279,6 +282,7 @@ func TestPublishedMatrix(t *testing.T) {
 			VectorExportsPerDay: 5, VectorProjects: 3,
 			VectorFormats: "svg_animated,lottie,import_lottie,import_svg_vectorize",
 			PhotoProjects: 5, PhotoMaxMegapixels: 12, PhotoBatch: 3, PhotoPresets: 10, AssistantTurns: 5, // MM95, MM103, MM104
+			ConnectorCallsPerDay: 20, // MM208
 		},
 		TierPremium: {
 			OpsPerDay: 300, AIOpsPerDay: 100, ExportsPerDay: 300,
@@ -291,7 +295,8 @@ func TestPublishedMatrix(t *testing.T) {
 			VectorFormats: "svg_animated,lottie,react_tsx,js_ts,flutter,gif,import_lottie,import_svg_vectorize",
 			VectorVideo:   VectorVideo{MaxHeight: 720, MaxSeconds: 15},
 			PhotoProjects: 50, PhotoMaxMegapixels: 120, PhotoBatch: 10, PhotoPresets: 100, AssistantTurns: 50, // MM95, MM103, MM104
-			CaptionWordEdit: true, CaptionLooksSaved: 10, // MM122
+			ConnectorCallsPerDay: 200,                         // MM208
+			CaptionWordEdit:      true, CaptionLooksSaved: 10, // MM122
 		},
 		TierPro: {
 			OpsPerDay: 700, AIOpsPerDay: 200, ExportsPerDay: 700,
@@ -306,7 +311,8 @@ func TestPublishedMatrix(t *testing.T) {
 			VectorFormats: "svg_animated,lottie,react_tsx,js_ts,flutter,gif,png_sequence,mp4,webm,import_lottie,import_svg_vectorize",
 			VectorVideo:   VectorVideo{MaxHeight: 2160, MaxFps: 60, MaxSeconds: 60},
 			PhotoProjects: Unlimited, PhotoMaxMegapixels: 120, PhotoBatch: 25, PhotoPresets: Unlimited, AssistantTurns: 150, // MM95, MM103, MM104
-			CaptionWordEdit: true, CaptionLooksSaved: Unlimited, // MM122
+			ConnectorCallsPerDay: 600,                                // MM208
+			CaptionWordEdit:      true, CaptionLooksSaved: Unlimited, // MM122
 		},
 	}
 
@@ -636,5 +642,22 @@ func TestAssistantTurnsRow(t *testing.T) {
 		if got := r.For(tier).AssistantTurns; got != want {
 			t.Errorf("%s assistantTurns = %d, want %d", tier, got, want)
 		}
+	}
+}
+
+// MM208: /api/tiers serves connectorCallsPerDay (0/20/200/600 by default,
+// Mitch 2026-12-09); guests are 0 whatever the env says; the operator is
+// unlimited.
+func TestConnectorCallsPerDay(t *testing.T) {
+	cfg := &config.Config{Connector: config.ConnectorConfig{TierFreeCalls: 20, TierPremiumCalls: 200, TierProCalls: 600}}
+	r := New(cfg)
+	for tier, want := range map[Tier]int{TierAnonymous: 0, TierFree: 20, TierPremium: 200, TierPro: 600, TierOperator: Unlimited} {
+		if got := r.For(tier).ConnectorCallsPerDay; got != want {
+			t.Errorf("%s = %d, want %d", tier, got, want)
+		}
+	}
+	b, _ := json.Marshal(r.For(TierFree))
+	if !strings.Contains(string(b), `"connectorCallsPerDay":20`) {
+		t.Errorf("/api/tiers JSON lacks connectorCallsPerDay: %s", b)
 	}
 }
