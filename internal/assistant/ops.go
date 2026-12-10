@@ -119,7 +119,8 @@ func (v *OpsValidator) Validate(surface string, ops json.RawMessage) error {
 
 // opRefinements are the cross-field rules of the UI's refinementProblems
 // (lib/assistant/ops/studio.ts) that a JSON Schema cannot express. MM198:
-// ripple_delete_range needs endSeconds after startSeconds.
+// ripple_delete_range needs endSeconds after startSeconds. MM210: add_clip
+// with both in and out points needs sourceOut after sourceIn.
 func opRefinements(surface string, ops json.RawMessage) error {
 	if surface != SurfaceStudio {
 		return nil
@@ -128,6 +129,8 @@ func opRefinements(surface string, ops json.RawMessage) error {
 		Op           string   `json:"op"`
 		StartSeconds *float64 `json:"startSeconds"`
 		EndSeconds   *float64 `json:"endSeconds"`
+		SourceIn     *float64 `json:"sourceIn"`
+		SourceOut    *float64 `json:"sourceOut"`
 	}
 	if err := json.Unmarshal(ops, &list); err != nil {
 		return fmt.Errorf("ops are not a list: %w", err)
@@ -135,6 +138,9 @@ func opRefinements(surface string, ops json.RawMessage) error {
 	for i, o := range list {
 		if o.Op == "ripple_delete_range" && o.StartSeconds != nil && o.EndSeconds != nil && !(*o.EndSeconds > *o.StartSeconds) {
 			return fmt.Errorf("ops[%d]: ripple_delete_range needs endSeconds after startSeconds", i)
+		}
+		if o.Op == "add_clip" && o.SourceIn != nil && o.SourceOut != nil && !(*o.SourceOut > *o.SourceIn) {
+			return fmt.Errorf("ops[%d]: add_clip needs sourceOut after sourceIn", i)
 		}
 	}
 	return nil
