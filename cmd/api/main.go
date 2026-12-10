@@ -225,6 +225,9 @@ func main() {
 	// `server_download_served` — the one server-truth event whose call site is a
 	// plain request handler.
 	conversionHandler.SetAnalyticsEmitter(analyticsEmitter)
+	// Open job event streams close when shutdown starts, so a restart does not
+	// wait out the 30 s graceful-shutdown deadline for them.
+	conversionHandler.SetShutdown(ctx.Done())
 	// Content Studio gets its own handler because it persists projects/assets in
 	// Postgres (the conversion handler is stateless). It shares the jobManager so
 	// ingest/export progress flows through the same /api/job/:jobId machinery.
