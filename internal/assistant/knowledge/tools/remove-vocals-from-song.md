@@ -13,22 +13,23 @@ Strip the singing from a track and keep the music, for karaoke, practice and bac
 
 ## Details
 
-Karaoke nights, singing practice and cover recordings all need the band without the singer. This page runs the song through Demucs (the htdemucs model) on our GPU in two-stem mode, which splits the mix into "vocals" and "everything else", and returns the everything-else stem. The instrumental comes back in the same format as your file by default, so a 320 kbps MP3 stays a 320 kbps MP3 instead of swelling into a WAV; FLAC and WAV are there when you want a lossless file for editing.
+Karaoke nights, singing practice and cover recordings all need the band without the singer. This page runs the song through Demucs (the htdemucs model) on our GPU in two-stem mode, which splits the mix into "vocals" and "everything else", and returns the everything-else stem. The instrumental comes back in the same format as your file by default, so a 320 kbps MP3 stays a 320 kbps MP3 instead of swelling into a WAV; FLAC and WAV are there when you want a lossless file for editing. Choose Split into stems instead to get every part of the song from one run, in one ZIP: two stems (vocals and instrumental), four (vocals, drums, bass and other), or six with guitar and piano where the form offers it.
 ### What it does
 - Runs Demucs htdemucs with --two-stems=vocals, so the model estimates only two parts: the lead vocal and the accompaniment.
 - Keeps the no_vocals stem and discards the vocal stem; the result is one stereo file with the singing removed.
 - Resolves "Same as input" to a concrete format on upload: MP3 stays MP3, AAC/M4A stays AAC/M4A, OGG and Opus stay as they are, and WAV, FLAC, AIFF or ALAC inputs come back as FLAC.
 - Writes MP3 and AAC stems at 320 kbps rather than the 192 kbps the other audio tools use, so the encode does not add audible loss on top of the separation.
 - Shows an estimated output size for each format choice before you start, based on the length of your file.
+- In Split into stems, runs one Demucs pass for the count you pick and returns every stem in a ZIP named after your song, each stem in the same format rule; the result lists the stems with a player for each.
 ### How to use it
 1. Upload a song: A track you own or are licensed to use, in MP3, WAV, FLAC, M4A, AAC, OGG or Opus.
-2. Remove Vocals is preset: The operation is fixed; "Output format" defaults to Same as input, with MP3, FLAC and WAV as alternatives.
-3. Demucs separates the mix: The model works through the song in 7-second segments on our GPU and writes vocals.wav and no_vocals.wav.
-4. Encode and download: The no_vocals stem is encoded in the resolved format and offered for download.
+2. Choose what to keep: Remove vocals is selected; switch to Isolate vocals or Split into stems and pick the number of stems. "Output format" defaults to Same as input, with MP3, FLAC and WAV as alternatives.
+3. Demucs separates the mix: The model works through the song in 7-second segments on our GPU and writes vocals.wav and no_vocals.wav, or one file per stem in a split.
+4. Encode and download: The stem you asked for is encoded in the resolved format and offered for download; a split encodes every stem and zips them.
 ### Supported formats
 - Input: mp3, wav, flac, m4a, aac, ogg, opus
 - Output: mp3, flac, wav, m4a, ogg, opus
-- Vocal removal uses the AI allowance; it and the length limits depend on your plan and are shown live in the form.
+- Vocal removal, vocal isolation and stem splits use the AI allowance, a split counting as one job whatever the number of stems; the allowance and the length limits depend on your plan and are shown live in the form.
 ### Technical details
 - The exact invocation is demucs -n htdemucs --two-stems=vocals --segment 7; the segment length bounds GPU memory and lets long tracks run on a single card. Demucs writes 44.1 kHz stereo stems whatever the input rate or channel count, so a mono or 48 kHz source comes back as 44.1 kHz stereo.
 - Stem encoding is libmp3lame -b:a 320k for MP3 and aac -b:a 320k for AAC or M4A; OGG stays at 192 kbps, Opus at 128 kbps, FLAC and WAV are lossless. Every other AI audio operation uses 192 kbps, the 320 kbps rate is specific to stems.
@@ -36,13 +37,16 @@ Karaoke nights, singing practice and cover recordings all need the band without 
 - The rule exists because of a real job: an 87-minute, 68 MB MP3 once came back as an 880 MB WAV. PCM adds no fidelity a lossy source never had, so the default now never upsizes lossy audio to WAV; choosing WAV explicitly is still honoured.
 - Separation is never perfect. Reverb tails on the vocal, backing harmonies and anything the model hears as "voice-like" (some synth leads, whistles) can leak into the instrumental, and dense mixes separate worse than modern, well-spaced productions.
 - The form warns when a WAV choice would be over 500 MB, since WAV at 44.1 kHz stereo 16-bit is 176,400 bytes per second, about 10.6 MB per minute.
+- Split into stems with 2 is the same two-stem run with both halves kept; 4 runs htdemucs without --two-stems and keeps vocals, drums, bass and other; 6 runs the six-source htdemucs_6s model, which adds guitar and piano. Whatever the count, it is one run and one AI job.
+- Drums, bass and the other stems are the model's estimate of each part from the finished mix, not the multitrack the song was recorded on, so expect some bleed: a hi-hat in other, a low synth in bass. Other holds whatever is left, such as keys, strings and effects. In six stems guitar is usable and piano is the weakest stem, with the most bleed and artifacts; the model's makers call the six-source model experimental.
 ### When not to use it
-Do not run this on music you do not own or hold a licence for; you are responsible for how the result is used. It is also the wrong tool when you want the singer rather than the band (that is the isolate-vocals operation in the same form), when you need a four-way split into drums, bass and other instruments (this page only produces vocals and accompaniment), or when the recording is speech rather than singing, which the Clean Voice and background-noise pages handle better. Very old mono recordings and live bootlegs with the vocal bleeding into every microphone separate poorly, so expect audible ghosts there.
+Do not run this on music you do not own or hold a licence for; you are responsible for how the result is used. It is the wrong tool when the recording is speech rather than singing, which the Clean Voice and background-noise pages handle better, and when you need the original multitrack: split stems are estimates from the finished mix, never the tracks the song was recorded on. Very old mono recordings and live bootlegs with the vocal bleeding into every microphone separate poorly, so expect audible ghosts there.
 ### Use cases
 - Karaoke at home: Make a singalong version of a song you already own.
 - Vocal practice: Rehearse your part over the original band without the lead singer in your ear.
 - Covers and remixes: Use the instrumental as the bed for your own vocal take.
 - Background music for video: Pull a vocal-free bed from music you are licensed to use for a Darkroom project.
+- Play along with one part muted: Split into four stems and leave out the drums or the bass in your audio editor to play that part yourself.
 ### FAQ
 Q: Will every trace of the singer be gone?
 A: Most of the lead vocal, but rarely all of it. Reverb tails, doubled and harmony vocals, and sounds the model hears as voice-like can remain at a low level. Modern stereo productions separate best; mono or heavily bled live recordings worst.
@@ -51,17 +55,19 @@ A: Demucs writes 44.1 kHz stereo stems, so that is the rate of every output. The
 Q: Why is the default no longer WAV?
 A: Because an 87-minute MP3 of 68 MB used to come back as an 880 MB WAV, and PCM cannot restore detail a lossy source never had. The stem now stays in the input format, with lossy stems written at 320 kbps so the extra encode is not audible. WAV is still available if you ask for it.
 Q: Can I get the vocals alone instead of the backing?
-A: Yes, choose Isolate Vocals in the operation menu of the audio converter; it keeps the vocals.wav stem from the same two-stem Demucs run and discards the accompaniment.
+A: Yes: choose Isolate vocals at the top of the form. It keeps the vocals.wav stem from the same two-stem Demucs run and discards the accompaniment. To keep both halves from one run, choose Split into stems with 2.
+Q: Can I get the drums, bass and other instruments as separate files?
+A: Yes: choose Split into stems and pick 4. You get vocals, drums, bass and other in one ZIP, and each stem plays in the result before you download. They are estimates separated from the mix, not the studio's original tracks, so a little bleed between them is normal. Where the form offers 6, guitar and piano come out of other as well; guitar is usable, piano is the weakest stem.
 Q: Can I upload a music video instead of an audio file?
 A: Upload the audio: extract the track from the video first. If a video file does reach this operation, the server resolves Same as input to MP3 at 320 kbps, since the video container is not an audio format.
 Q: How many songs a day can I separate for free?
-A: Daily limits and file caps depend on the plan; quote them only from the live plan block. The AI allowance is counted separately, so separating songs leaves your everyday allowance intact.
+A: Each song is one AI job, and a split is one job too, whether it returns two stems or six. The AI allowance is counted separately, so separating songs leaves your everyday allowance intact. How many jobs a day you get and the longest song you can upload depend on your plan: the form shows both live, and /pricing has the current table.
 Q: Is it legal to make a karaoke track this way?
 A: Only from music you own, are licensed to use, or may use under an exception where you live. The tool does not check rights; you are responsible for the result and how you distribute it.
 
 ## Search keywords
 
-`remove-vocals-from-song`, `Remove Vocals from a Song`, `remove vocals from song`, `karaoke maker online`, `make instrumental from song`, `vocal remover`, `ai vocal remover`, `create backing track`
+`remove-vocals-from-song`, `Remove Vocals from a Song`, `remove vocals from song`, `karaoke maker online`, `make instrumental from song`, `vocal remover`, `ai vocal remover`, `create backing track`, `stem splitter`, `split song into stems`
 
 ## Links
 
@@ -78,6 +84,6 @@ A: Only from music you own, are licensed to use, or may use under an exception w
 
 ## Routing
 
-When to send a visitor here: Send visitors here when they want the singing removed from a song to keep the instrumental for karaoke, singing practice or a backing track: "remove vocals", "make a karaoke version". Only for music they have rights to.
-When to send them elsewhere: If they want the singer rather than the band, use Isolate Vocals from a Song (isolate-vocals-from-song). It splits only vocals versus accompaniment, not drums or bass. For speech recordings, use Clean Voice Audio (clean-voice-audio).
+When to send a visitor here: Send visitors here when they want the singing removed from a song to keep the instrumental for karaoke, singing practice or a backing track: "remove vocals", "make a karaoke version". Also when they want a song split into stems: the Split into stems mode on this page returns 2 (vocals, instrumental), 4 (vocals, drums, bass, other) or, when the form offers it, 6 (adds guitar and piano) in one ZIP, as one AI job. Drums and bass are estimates from the mix, not studio tracks; in six stems piano is the weakest. Only for music they have rights to.
+When to send them elsewhere: If they want the singer rather than the band, use Isolate Vocals from a Song (isolate-vocals-from-song) or the Isolate vocals mode here. For speech recordings, use Clean Voice Audio (clean-voice-audio). It cannot recover a song's original multitrack.
 Related tools: isolate-vocals-from-song (keep the vocal instead); extract-audio-from-video (get the song from a music video); change-audio-pitch (shift the key for practice); audio-converter (change the output format)

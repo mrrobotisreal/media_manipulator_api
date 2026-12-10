@@ -12,6 +12,17 @@
       "reason": "你收到這封郵件，是因為你在設定中開啟了 AI 工作通知郵件。",
       "subject": "你的 AI 工作已完成"
     },
+    "appWaitlistConfirm": {
+      "cta": "確認我的電子郵件",
+      "ignore": "不是你本人申請的嗎？忽略這封信即可：無人確認的地址會在 7 天內刪除。",
+      "intro": "你請我們在 Media Manipulator 應用程式推出 {{platforms}} 版本時通知你。請確認這是你的電子郵件地址：",
+      "platformAndroid": "Android",
+      "platformBoth": "Android 和 iPhone",
+      "platformIos": "iPhone",
+      "promise": "應用程式在你選擇的每種手機上可用時，我們會寄一封信給你，然後刪除你的地址。沒有電子報，也不會寄其他信件。",
+      "subject": "確認你用於 Media Manipulator 應用程式通知的電子郵件地址",
+      "unsubscribe": "將我的地址從名單中移除"
+    },
     "common": {
       "brand": "Media Manipulator",
       "greeting": "{{name}}，你好：",

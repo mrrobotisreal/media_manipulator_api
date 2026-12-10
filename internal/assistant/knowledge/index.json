@@ -71,9 +71,14 @@
    "before after",
    "compare",
    "shortcuts",
-   "batch"
+   "batch",
+   "psd",
+   "psb",
+   "photoshop",
+   "maximize compatibility",
+   "flattened"
   ],
-  "tokens": 703
+  "tokens": 878
  },
  "editors/photo/effects-lut": {
   "title": "Aperture LUTs and effects: LUT, invert, posterize, threshold, gamma",
@@ -893,7 +898,7 @@
    "crop image",
    "remove EXIF metadata"
   ],
-  "tokens": 1791
+  "tokens": 1793
  },
  "pages/tutorials/motion": {
   "title": "How to Animate an SVG with Motion",
@@ -3396,7 +3401,7 @@
    "svg to gif",
    "logo animation"
   ],
-  "tokens": 3055
+  "tokens": 3067
  },
  "tools/normalize-audio": {
   "title": "Normalize Audio",
@@ -3575,7 +3580,7 @@
    "erase background from photo",
    "free background remover online"
   ],
-  "tokens": 2112
+  "tokens": 2086
  },
  "tools/remove-background-noise": {
   "title": "Remove Background Noise",
@@ -3649,9 +3654,11 @@
    "make instrumental from song",
    "vocal remover",
    "ai vocal remover",
-   "create backing track"
+   "create backing track",
+   "stem splitter",
+   "split song into stems"
   ],
-  "tokens": 2322
+  "tokens": 3021
  },
  "tools/resize-video": {
   "title": "Resize Video",

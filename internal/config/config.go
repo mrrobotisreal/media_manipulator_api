@@ -40,7 +40,17 @@ type Config struct {
 	AIVulkanGPU   int
 	DeepFilterBin string
 	DemucsBin     string
-	VisionPython  string
+	// MM201: Demucs model names are configuration, so a newer model can become
+	// the default without a code change. DemucsModel (AI_DEMUCS_MODEL, default
+	// htdemucs) runs every vocal job and the 2- and 4-stem split;
+	// Demucs6SModel (AI_DEMUCS_6S_MODEL, default htdemucs_6s) runs the
+	// 6-stem split, which is accepted only while Demucs6SEnabled
+	// (AI_DEMUCS_6S_ENABLED, default false). The six-source model's weights
+	// download on its first run; Mitch runs it once on the server first.
+	DemucsModel     string
+	Demucs6SModel   string
+	Demucs6SEnabled bool
+	VisionPython    string
 	// FacePrivacyScript is the path to the runtime face privacy script on the
 	// GPU host (configured via AI_FACE_PRIVACY_SCRIPT, default
 	// /opt/media-manipulator-ai/scripts/face_privacy.py). A reference copy of
@@ -678,8 +688,10 @@ type Config struct {
 	Admin AdminConfig
 	// Feedback is the tool feedback configuration (MM164, feedback.go).
 	Feedback FeedbackConfig
-	// MCPSpike is the Darkroom agent spike (MM184, mcp_spike.go); dark by default.
-	MCPSpike MCPSpikeConfig
+	// Waitlist is the app waitlist's rate limits (MM180, waitlist.go).
+	Waitlist WaitlistConfig
+	// Connector is the AI app connector (MM208, connector.go); off by default.
+	Connector ConnectorConfig
 
 	// DR AI Chat Test Lab (/dr/demos/chat-lab) — a ChatGPT-style chat backed by
 	// OpenRouter, called from THIS API (never from the Next.js layer) so the key
@@ -762,6 +774,9 @@ func Load() *Config {
 		AIVulkanGPU:       getEnvIntDefault("AI_VULKAN_GPU", 1),
 		DeepFilterBin:     getEnv("AI_DEEPFILTER_BIN", "/opt/media-manipulator-ai/venvs/audio-clean/bin/deepFilter"),
 		DemucsBin:         getEnv("AI_DEMUCS_BIN", "/opt/media-manipulator-ai/venvs/audio-separate/bin/demucs"),
+		DemucsModel:       getEnv("AI_DEMUCS_MODEL", "htdemucs"),
+		Demucs6SModel:     getEnv("AI_DEMUCS_6S_MODEL", "htdemucs_6s"),
+		Demucs6SEnabled:   getEnvBool("AI_DEMUCS_6S_ENABLED", false),
 		VisionPython:      getEnv("AI_VISION_PYTHON", "/opt/media-manipulator-ai/venvs/vision-privacy/bin/python"),
 		FacePrivacyScript: getEnv("AI_FACE_PRIVACY_SCRIPT", "/opt/media-manipulator-ai/scripts/face_privacy.py"),
 		TextRedactScript:  getEnv("AI_TEXT_REDACT_SCRIPT", "/opt/media-manipulator-ai/scripts/redact_text_pii.py"),
@@ -1171,7 +1186,8 @@ func Load() *Config {
 		Reviews:   loadReviewsConfig(),
 		Admin:     loadAdminConfig(),
 		Feedback:  loadFeedbackConfig(),
-		MCPSpike:  loadMCPSpikeConfig(),
+		Waitlist:  loadWaitlistConfig(),
+		Connector: loadConnectorConfig(),
 
 		// DR AI Chat Test Lab (see struct doc). The key is the one true secret
 		// here — never log or echo it.

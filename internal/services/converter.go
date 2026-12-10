@@ -2508,6 +2508,9 @@ func (c *Converter) runAudioAI(ctx context.Context, job *models.ConversionJob, o
 		return c.ai.RemoveBackgroundNoise(ctx, job.ID, inputPath, outputPath)
 	case AIAudioOpIsolateVocals, AIAudioOpRemoveVocals:
 		return c.ai.SeparateVocals(ctx, job.ID, inputPath, outputPath, op)
+	case AIAudioOpSplitStems:
+		// MM201: one Demucs run, a ZIP of every stem in the job's format.
+		return c.ai.SplitStems(ctx, job.ID, inputPath, outputPath, options.Format, StemBaseName(job.OriginalFile.Name), options.AI.Stems)
 	default:
 		return fmt.Errorf("unsupported AI audio operation: %s", op)
 	}
@@ -2786,7 +2789,8 @@ func validateAIAudioOptions(ai *models.AIAudioOptions) error {
 		AIAudioOpCleanVoice,
 		AIAudioOpRemoveNoise,
 		AIAudioOpIsolateVocals,
-		AIAudioOpRemoveVocals:
+		AIAudioOpRemoveVocals,
+		AIAudioOpSplitStems:
 		return nil
 	default:
 		return fmt.Errorf("unsupported AI audio operation: %s", ai.Operation)

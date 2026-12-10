@@ -221,6 +221,12 @@ func (h *ConversionHandler) UploadFile(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 		return
 	}
+	// MM201: an unknown stem count, or six while the switch is off, is refused
+	// here, before any allowance is spent, byte saved or GPU asked for.
+	if msg := invalidStemCount(options, h.cfg); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
 
 	// MM18: refuse an explicit over-cap output height before anything is saved.
 	if refuseOutputHeight(c, requestedOutputHeight(options)) {
@@ -975,6 +981,10 @@ func aiAudioExtension(job *models.ConversionJob) string {
 	if !enabled {
 		return ""
 	}
+	// MM201: a stem split is a ZIP; each stem inside it has the format below.
+	if op == services.AIAudioOpSplitStems {
+		return ".zip"
+	}
 	if services.IsStemOperation(op) {
 		format, _ := job.Options["format"].(string)
 		if !services.IsAutoFormat(format) {
@@ -983,6 +993,30 @@ func aiAudioExtension(job *models.ConversionJob) string {
 		return "." + services.ResolveStemFormat(job.OriginalFile.Name, job.OriginalFile.Type, "")
 	}
 	return ""
+}
+
+// invalidStemCount is the 400 message for a split_stems upload whose
+// `ai.stems` is not 2, 4 or 6, or is 6 while AI_DEMUCS_6S_ENABLED is off
+// (MM201); "" for every other job and for a count that can run.
+func invalidStemCount(options map[string]interface{}, cfg *config.Config) string {
+	op, enabled := aiOperation(&models.ConversionJob{Options: options})
+	if !enabled || op != services.AIAudioOpSplitStems {
+		return ""
+	}
+	ai, _ := options["ai"].(map[string]interface{})
+	msg := services.StemCountError(ai["stems"], cfg != nil && cfg.Demucs6SEnabled)
+	if msg == "" {
+		// Normalise "4" (a hand-typed link) to the number the converter reads.
+		stems, _, _ := services.ParseStemCount(ai["stems"])
+		ai["stems"] = stems
+	}
+	return msg
+}
+
+// isStemSplitJob reports whether a job is an MM201 stem split.
+func isStemSplitJob(job *models.ConversionJob) bool {
+	op, enabled := aiOperation(job)
+	return enabled && op == services.AIAudioOpSplitStems
 }
 
 // resolveStemFormatOption (MM81) turns a stem job's empty or "auto" format into
@@ -1137,6 +1171,10 @@ func (h *ConversionHandler) getOutputFilename(job *models.ConversionJob) string 
 	}
 	if isVoiceJob(job) {
 		return fmt.Sprintf("%s_voice.mp3", name)
+	}
+	// MM201: the stems ZIP is <name>_stems.zip.
+	if isStemSplitJob(job) {
+		return fmt.Sprintf("%s_stems.zip", name)
 	}
 	if models.GetFileType(job.OriginalFile.Type) == models.FileTypeDocument {
 		ext := h.getOutputExtension(job)

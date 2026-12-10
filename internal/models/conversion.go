@@ -629,6 +629,10 @@ type AudioConversionOptions struct {
 type AIAudioOptions struct {
 	Enabled   bool   `json:"enabled,omitempty"`
 	Operation string `json:"operation,omitempty"`
+	// Stems is split_stems' count: 2, 4 or 6 (MM201). The upload handlers
+	// refuse any other value, and a 6 while AI_DEMUCS_6S_ENABLED is off,
+	// before an allowance is spent.
+	Stems int `json:"stems,omitempty"`
 }
 
 // Upload request

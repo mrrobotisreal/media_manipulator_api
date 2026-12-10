@@ -363,9 +363,10 @@ func StudioDeriveDemucsMode(op string) (mode string, ok bool) {
 	return "", false
 }
 
-// SeparateVocals runs Demucs htdemucs in two-stems vocals mode. mode picks
-// which stem we keep: AIAudioOpIsolateVocals → vocals.wav,
-// AIAudioOpRemoveVocals → no_vocals.wav.
+// SeparateVocals runs Demucs (AI_DEMUCS_MODEL, default htdemucs; MM201 made
+// the name configuration) in two-stems vocals mode. mode picks which stem we
+// keep: AIAudioOpIsolateVocals → vocals.wav, AIAudioOpRemoveVocals →
+// no_vocals.wav. split_stems (stems.go) keeps every stem instead.
 func (a *AIService) SeparateVocals(ctx context.Context, jobID, inputPath, outputPath, mode string) error {
 	var stemFile string
 	switch mode {
@@ -387,7 +388,7 @@ func (a *AIService) SeparateVocals(ctx context.Context, jobID, inputPath, output
 	a.sendProgress(jobID, 25)
 	if err := a.withToolGPU(ctx, jobID, aiGPUKeyDemucs, a.cfg.AICUDAGPU, func(card int) error {
 		return a.exec(ctx, "demucs", cudaEnv(card), a.cfg.DemucsBin,
-			"-n", "htdemucs",
+			"-n", a.demucsModel(),
 			"--two-stems=vocals",
 			"--segment", "7",
 			"-o", workDir,

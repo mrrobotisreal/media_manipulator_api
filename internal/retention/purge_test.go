@@ -176,3 +176,45 @@ func TestCutoffToolFeedbackText(t *testing.T) {
 		t.Errorf("cutoff = %v, want %v", got, want)
 	}
 }
+
+// MM208 decision 8: the connector's call record goes after 30 days, as do
+// grants that can no longer be used; expired tokens and abandoned sign-ins a
+// day after they expire.
+func TestConnectorPurgeRules(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	for rule, want := range map[string]time.Time{
+		telemetry.PurgeConnectorCalls:    now.AddDate(0, 0, -30),
+		telemetry.PurgeConnectorGrants:   now.AddDate(0, 0, -30),
+		telemetry.PurgeConnectorTokens:   now.AddDate(0, 0, -1),
+		telemetry.PurgeConnectorSessions: now.AddDate(0, 0, -1),
+	} {
+		if got := Cutoff(rule, now); !got.Equal(want) {
+			t.Errorf("%s cutoff %v want %v", rule, got, want)
+		}
+	}
+	f := &fakePurgeDB{rows: map[string]int64{telemetry.PurgeConnectorCalls: 7}}
+	p := NewPurger(f, nil)
+	p.SetClock(func() time.Time { return now })
+	if got := p.Run(t.Context(), false); got[telemetry.PurgeConnectorCalls] != 7 {
+		t.Errorf("connector_calls purged %d, want 7", got[telemetry.PurgeConnectorCalls])
+	}
+}
+
+// MM180: the sweeper deletes unconfirmed waitlist rows 7 days after their last
+// confirmation email, and every row after 24 months.
+func TestPurgeRulesAppWaitlist(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	if got, want := Cutoff(telemetry.PurgeAppWaitlistUnconfirmed, now), now.AddDate(0, 0, -7); !got.Equal(want) {
+		t.Errorf("unconfirmed cutoff %v want %v", got, want)
+	}
+	if got, want := Cutoff(telemetry.PurgeAppWaitlistExpired, now), now.AddDate(-2, 0, 0); !got.Equal(want) {
+		t.Errorf("expired cutoff %v want %v", got, want)
+	}
+	f := &fakePurgeDB{rows: map[string]int64{telemetry.PurgeAppWaitlistUnconfirmed: 3, telemetry.PurgeAppWaitlistExpired: 2}}
+	p := NewPurger(f, nil)
+	p.SetClock(func() time.Time { return now })
+	got := p.Run(t.Context(), false)
+	if got[telemetry.PurgeAppWaitlistUnconfirmed] != 3 || got[telemetry.PurgeAppWaitlistExpired] != 2 {
+		t.Errorf("waitlist purged %v", got)
+	}
+}

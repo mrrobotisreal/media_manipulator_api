@@ -1,16 +1,14 @@
-package mcpspike
+package connector
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/mrrobotisreal/media_manipulator_api/internal/models"
 )
 
 // MaxOpsPerCall is the most ops one edit may carry (ticket decision 6; the
@@ -21,19 +19,24 @@ const MaxOpsPerCall = 24
 // error result, so each one says what the user should do.
 var (
 	ErrNoTab       = errors.New("Open the project in Darkroom first")
-	ErrRateLimited = errors.New("Too many calls to this Darkroom connector in the last minute; wait a minute and try again")
+	ErrRateLimited = errors.New("Too many calls from this app in the last minute; wait a minute and try again")
 	ErrTabGone     = errors.New("The Darkroom tab closed or was replaced before it answered; open the project in Darkroom and try again")
 	ErrTabTimeout  = errors.New("The Darkroom tab did not answer in time; check that the project is open in Darkroom and try again")
 	ErrTabBusy     = errors.New("The Darkroom tab is still working on earlier calls; try again in a moment")
 	ErrTooManyOps  = fmt.Errorf("an edit may carry at most %d ops", MaxOpsPerCall)
+	// ErrBadOps: an edit did not match the studio op schema (wrapped with the detail).
+	ErrBadOps      = errors.New("ops do not match the studio op schema")
 	ErrUnknownCall = errors.New("unknown or finished call")
 )
 
-// Owner is the operator a token or a link belongs to (verified Firebase uid and
-// lowercase email, taken from the token at mint or link time).
+// Owner is who a tool call acts for: the user (mm_users.id, also the key of
+// the user's tab links) and the connected app's grant.
 type Owner struct {
-	UID   string
-	Email string
+	UserID  string
+	GrantID string
+	App     string
+	Scopes  string
+	user    *models.User
 }
 
 // TabResult is the linked tab's answer to one command (POST /result).
@@ -75,121 +78,34 @@ func (l *Link) Replaced() bool { return l.replaced }
 
 func (l *Link) close() { l.closeOnce.Do(func() { close(l.gone) }) }
 
-type tokenRecord struct {
-	owner     Owner
-	createdAt time.Time
-}
-
 type pendingCall struct {
 	owner, linkID string
 	ch            chan TabResult
 }
 
-// Registry holds the spike's whole state in this process: hashed tokens, the
-// linked tabs (one per operator and project) and the calls waiting for a tab.
-// Nothing is persisted and nothing is shared with another API process.
+// Registry holds the tab links in this process: the linked Darkroom tabs (one
+// per user and project) and the calls waiting for a tab. Moved from the MM184
+// spike unchanged apart from the tokens (now OAuth grants in Postgres). It is
+// not shared with another API process: MM209 moves the link to Redis pub/sub
+// (design DARKROOM_AGENT_MCP.md §5); until then run one API process.
 type Registry struct {
-	mu        sync.Mutex
-	tokens    map[string]*tokenRecord     // sha256(token) hex → owner
-	byOwner   map[string]string           // owner uid → token hash
-	links     map[string]map[string]*Link // owner uid → project id → link
-	calls     map[string]*pendingCall     // call id → waiting call
-	window    map[string][]time.Time      // owner uid → recent tool calls
-	seq       uint64
-	perMinute int
-	timeout   time.Duration
-	now       func() time.Time
+	mu      sync.Mutex
+	links   map[string]map[string]*Link // owner uid → project id → link
+	calls   map[string]*pendingCall     // call id → waiting call
+	seq     uint64
+	timeout time.Duration
+	now     func() time.Time
 }
 
-// NewRegistry builds an empty registry. perMinute ≤ 0 means 20; timeout ≤ 0
-// means 15 s.
-func NewRegistry(perMinute int, timeout time.Duration) *Registry {
-	if perMinute <= 0 {
-		perMinute = 20
-	}
+// NewRegistry builds an empty registry. timeout ≤ 0 means 15 s.
+func NewRegistry(timeout time.Duration) *Registry {
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
 	return &Registry{
-		tokens: map[string]*tokenRecord{}, byOwner: map[string]string{},
 		links: map[string]map[string]*Link{}, calls: map[string]*pendingCall{},
-		window: map[string][]time.Time{}, perMinute: perMinute, timeout: timeout, now: time.Now,
+		timeout: timeout, now: time.Now,
 	}
-}
-
-func randomID(n int) string {
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		panic(err) // crypto/rand never fails on a supported platform
-	}
-	return base64.RawURLEncoding.EncodeToString(b)
-}
-
-func hashToken(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
-}
-
-// MintToken creates a new connector token for owner, replacing (revoking) any
-// earlier one. The raw token is returned once and never stored.
-func (r *Registry) MintToken(owner Owner) (string, time.Time) {
-	token := randomID(32)
-	h := hashToken(token)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if old, ok := r.byOwner[owner.UID]; ok {
-		delete(r.tokens, old)
-	}
-	at := r.now().UTC()
-	r.tokens[h] = &tokenRecord{owner: owner, createdAt: at}
-	r.byOwner[owner.UID] = h
-	return token, at
-}
-
-// RevokeToken drops owner's token; false when there was none.
-func (r *Registry) RevokeToken(uid string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	h, ok := r.byOwner[uid]
-	if !ok {
-		return false
-	}
-	delete(r.tokens, h)
-	delete(r.byOwner, uid)
-	return true
-}
-
-// TokenCreatedAt reports when owner's live token was minted.
-func (r *Registry) TokenCreatedAt(uid string) (time.Time, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	h, ok := r.byOwner[uid]
-	if !ok {
-		return time.Time{}, false
-	}
-	return r.tokens[h].createdAt, true
-}
-
-// OwnerForToken resolves a raw token from a connector address.
-func (r *Registry) OwnerForToken(token string) (Owner, bool) {
-	if len(token) < 20 || len(token) > 128 {
-		return Owner{}, false
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	rec, ok := r.tokens[hashToken(token)]
-	if !ok {
-		return Owner{}, false
-	}
-	return rec.owner, true
-}
-
-// hasRawToken is for tests: whether any stored key equals the raw token.
-func (r *Registry) hasRawToken(token string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	_, ok := r.tokens[token]
-	return ok
 }
 
 // LinkTab registers a tab for (owner, project). One tab per project: an
@@ -198,7 +114,7 @@ func (r *Registry) LinkTab(uid, projectID string) *Link {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.seq++
-	l := &Link{ID: randomID(12), ProjectID: projectID, LinkedAt: r.now().UTC(), owner: uid, seq: r.seq,
+	l := &Link{ID: randomSecret(12), ProjectID: projectID, LinkedAt: r.now().UTC(), owner: uid, seq: r.seq,
 		events: make(chan any, 8), gone: make(chan struct{})}
 	byProject := r.links[uid]
 	if byProject == nil {
@@ -252,38 +168,16 @@ func (r *Registry) newestLocked(uid string) *Link {
 	return best
 }
 
-// allowLocked applies the per-owner sliding one-minute window.
-func (r *Registry) allowLocked(uid string) bool {
-	now := r.now()
-	cut := now.Add(-time.Minute)
-	kept := r.window[uid][:0]
-	for _, t := range r.window[uid] {
-		if t.After(cut) {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) >= r.perMinute {
-		r.window[uid] = kept
-		return false
-	}
-	r.window[uid] = append(kept, now)
-	return true
-}
-
 // Call sends one command to owner's newest linked tab and waits for its
 // answer. build receives the call id and returns the event to send.
 func (r *Registry) Call(ctx context.Context, uid string, build func(callID string) any) (TabResult, error) {
 	r.mu.Lock()
-	if !r.allowLocked(uid) {
-		r.mu.Unlock()
-		return TabResult{}, ErrRateLimited
-	}
 	l := r.newestLocked(uid)
 	if l == nil {
 		r.mu.Unlock()
 		return TabResult{}, ErrNoTab
 	}
-	callID := randomID(12)
+	callID := randomSecret(12)
 	p := &pendingCall{owner: uid, linkID: l.ID, ch: make(chan TabResult, 1)}
 	r.calls[callID] = p
 	r.mu.Unlock()
