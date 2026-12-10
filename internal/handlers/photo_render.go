@@ -812,8 +812,16 @@ func (h *PhotoHandler) stageUploadUnder(c *gin.Context, root, jobID, field strin
 	}
 	ext, accepted := photoAcceptedExts[strings.ToLower(strings.TrimPrefix(filepath.Ext(fh.Filename), "."))]
 	if !accepted || photoLooksLikeSVG(fh) {
-		c.JSON(http.StatusUnsupportedMediaType, gin.H{"error": "photo_unsupported_source", "message": "Aperture opens JPG, PNG, WebP, AVIF, TIFF, BMP, GIF, HEIC and HEIF photos"})
+		c.JSON(http.StatusUnsupportedMediaType, gin.H{"error": "photo_unsupported_source", "message": photoUnsupportedMessage})
 		return nil, false
+	}
+	var psd *services.PSDHeader // MM220
+	if services.IsPhotoPSDExt(ext) {
+		hdr, ok := h.admitPSD(c, fh)
+		if !ok {
+			return nil, false
+		}
+		psd = &hdr
 	}
 	dir := filepath.Join(root, jobID)
 	path := filepath.Join(dir, "original_"+safeFilename(fh.Filename))
@@ -829,6 +837,17 @@ func (h *PhotoHandler) stageUploadUnder(c *gin.Context, root, jobID, field strin
 	up := &photoUpload{path: path, name: fh.Filename, ext: ext, size: fh.Size, dir: dir}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
 	defer cancel()
+	if psd != nil {
+		if err := h.psdCheck(ctx, path); err != nil {
+			up.discard()
+			if isPSDNoComposite(err) {
+				psdNoComposite(c, *psd)
+			} else {
+				c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "photo_unreadable", "message": "This file could not be read as an image"})
+			}
+			return nil, false
+		}
+	}
 	w, hgt, alpha, err := h.pipe.probe(ctx, path)
 	if err != nil || w <= 0 || hgt <= 0 {
 		up.discard()
