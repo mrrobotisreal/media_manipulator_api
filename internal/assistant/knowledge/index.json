@@ -71,9 +71,14 @@
    "before after",
    "compare",
    "shortcuts",
-   "batch"
+   "batch",
+   "psd",
+   "psb",
+   "photoshop",
+   "maximize compatibility",
+   "flattened"
   ],
-  "tokens": 703
+  "tokens": 878
  },
  "editors/photo/effects-lut": {
   "title": "Aperture LUTs and effects: LUT, invert, posterize, threshold, gamma",
@@ -3649,9 +3654,11 @@
    "make instrumental from song",
    "vocal remover",
    "ai vocal remover",
-   "create backing track"
+   "create backing track",
+   "stem splitter",
+   "split song into stems"
   ],
-  "tokens": 2322
+  "tokens": 3021
  },
  "tools/resize-video": {
   "title": "Resize Video",

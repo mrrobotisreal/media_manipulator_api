@@ -28,6 +28,7 @@ type localeText struct {
 var ToolIDs = []string{
 	"ai_upscale", "ai_remove_background", "ai_face_privacy", "ai_redact_text", "ai_remove_object",
 	"ai_clean_voice", "ai_remove_background_noise", "ai_isolate_vocals", "ai_remove_vocals",
+	"ai_split_stems",
 	"ai_frame_interpolation", "transcribe", "image_restore", "video_restore", "document_scan",
 	"video_summary", "caption_translator", "studio_export",
 }
@@ -49,7 +50,8 @@ var englishText = localeText{
 		"ai_remove_object": "Object Remover", "ai_clean_voice": "Clean Voice",
 		"ai_remove_background_noise": "Noise Remover", "ai_isolate_vocals": "Vocal Isolator",
 		"ai_remove_vocals": "Vocal Remover", "ai_frame_interpolation": "Frame Interpolation",
-		"transcribe": "Transcription", "image_restore": "Photo Restore",
+		"ai_split_stems": "Stem Splitter",
+		"transcribe":     "Transcription", "image_restore": "Photo Restore",
 		"video_restore": "Video Restore", "document_scan": "Document Scan",
 		"video_summary": "Video Summary", "caption_translator": "Caption Translator",
 		"studio_export": "Darkroom export",

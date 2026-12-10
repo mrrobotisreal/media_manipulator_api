@@ -12,6 +12,17 @@
       "reason": "Recibes este correo porque activaste los correos de tareas de IA en tus ajustes.",
       "subject": "Tu tarea de IA ha terminado"
     },
+    "appWaitlistConfirm": {
+      "cta": "Confirmar mi correo",
+      "ignore": "¿No lo pediste tú? Ignora este correo: una dirección que nadie confirma se borra en un plazo de 7 días.",
+      "intro": "Nos pediste que te avisáramos cuando la app de Media Manipulator salga para {{platforms}}. Confirma que esta es tu dirección de correo:",
+      "platformAndroid": "Android",
+      "platformBoth": "Android y iPhone",
+      "platformIos": "iPhone",
+      "promise": "Te enviaremos un único correo cuando la app esté disponible para cada móvil que elegiste y después borraremos tu dirección. Sin boletines, nada más.",
+      "subject": "Confirma tu correo para la app de Media Manipulator",
+      "unsubscribe": "Quitar mi dirección de la lista"
+    },
     "common": {
       "brand": "Media Manipulator",
       "greeting": "Hola, {{name}}:",

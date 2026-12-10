@@ -48,6 +48,9 @@ type PhotoIngest struct {
 	probe    func(ctx context.Context, path string) (w, h int, err error)
 	hasAlpha func(ctx context.Context, path string) bool
 	magick   func(ctx context.Context, args ...string) error
+	// psdAlpha is the MM220 seam: the alpha maximum of a Photoshop file's
+	// frame [0] (nil = ImageMagick).
+	psdAlpha func(ctx context.Context, path string) (string, error)
 }
 
 // NewPhotoIngest builds the production ingest; timeout <= 0 means 60 s.
@@ -74,6 +77,13 @@ func (p *PhotoIngest) Ingest(ctx context.Context, dir, originalPath string, maxM
 	}
 	if maxMegapixels > 0 && int64(w)*int64(h) > int64(maxMegapixels)*1_000_000 {
 		return PhotoIngestResult{}, &PhotoTooManyPixelsError{Width: w, Height: h, MaxMegapixels: maxMegapixels}
+	}
+	// MM220: a Photoshop file opens as its stored composite (frame [0]); one
+	// saved without it is refused before any derivative is made.
+	if IsPhotoPSDExt(filepath.Ext(originalPath)) {
+		if err := PhotoPSDCheck(ctx, originalPath, p.psdAlpha); err != nil {
+			return PhotoIngestResult{}, err
+		}
 	}
 	alpha := p.hasAlpha(ctx, originalPath)
 	ext := imageDerivativeExt(alpha)

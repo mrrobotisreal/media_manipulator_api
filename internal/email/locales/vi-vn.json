@@ -12,6 +12,17 @@
       "reason": "Bạn nhận được email này vì đã bật email thông báo tác vụ AI trong cài đặt.",
       "subject": "Tác vụ AI của bạn đã hoàn tất"
     },
+    "appWaitlistConfirm": {
+      "cta": "Xác nhận email của tôi",
+      "ignore": "Bạn không yêu cầu việc này? Hãy bỏ qua email này: địa chỉ không ai xác nhận sẽ bị xóa trong vòng 7 ngày.",
+      "intro": "Bạn đã nhờ chúng tôi báo khi ứng dụng Media Manipulator ra mắt cho {{platforms}}. Vui lòng xác nhận đây là địa chỉ email của bạn:",
+      "platformAndroid": "Android",
+      "platformBoth": "Android và iPhone",
+      "platformIos": "iPhone",
+      "promise": "Chúng tôi sẽ gửi cho bạn một email khi ứng dụng có cho từng điện thoại bạn đã chọn, sau đó xóa địa chỉ của bạn. Không có bản tin, không có gì khác.",
+      "subject": "Xác nhận email của bạn cho ứng dụng Media Manipulator",
+      "unsubscribe": "Xóa địa chỉ của tôi khỏi danh sách"
+    },
     "common": {
       "brand": "Media Manipulator",
       "greeting": "Chào {{name}},",

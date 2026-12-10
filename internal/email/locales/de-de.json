@@ -12,6 +12,17 @@
       "reason": "Du erhältst diese E-Mail, weil du KI-Aufgaben-E-Mails in deinen Einstellungen eingeschaltet hast.",
       "subject": "Deine KI-Aufgabe ist abgeschlossen"
     },
+    "appWaitlistConfirm": {
+      "cta": "Adresse bestätigen",
+      "ignore": "Das waren nicht Sie? Ignorieren Sie diese E-Mail einfach: Eine Adresse, die niemand bestätigt, wird innerhalb von 7 Tagen gelöscht.",
+      "intro": "Sie möchten erfahren, wann die Media Manipulator App für {{platforms}} erscheint. Bitte bestätigen Sie, dass dies Ihre E-Mail-Adresse ist:",
+      "platformAndroid": "Android",
+      "platformBoth": "Android und iPhone",
+      "platformIos": "iPhone",
+      "promise": "Wir schicken Ihnen eine E-Mail, sobald die App für jedes von Ihnen gewählte Smartphone verfügbar ist, und löschen Ihre Adresse danach. Kein Newsletter, sonst nichts.",
+      "subject": "Bestätigen Sie Ihre E-Mail-Adresse für die Media Manipulator App",
+      "unsubscribe": "Meine Adresse von der Liste entfernen"
+    },
     "common": {
       "brand": "Media Manipulator",
       "greeting": "Hallo {{name}},",

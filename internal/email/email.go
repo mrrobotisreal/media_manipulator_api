@@ -30,6 +30,11 @@ const (
 	KindExpiryDigest   Kind = "expiry_digest"
 	KindPaymentFailed  Kind = "payment_failed"
 	KindAccountDeleted Kind = "account_deleted"
+	// KindAppWaitlistConfirm (MM180) is the double opt-in email of the app
+	// waitlist. It goes to an address, not an account: the waitlist handler
+	// renders and sends it directly (no mm_email_log row, no user id), so it is
+	// not in the mm_email_log.kind CHECK domain.
+	KindAppWaitlistConfirm Kind = "app_waitlist_confirm"
 )
 
 // Log row statuses (mm_email_log.status).

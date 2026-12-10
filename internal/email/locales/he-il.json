@@ -12,6 +12,17 @@
       "reason": "קיבלתם הודעה זו כי הפעלתם הודעות דוא״ל על משימות AI בהגדרות.",
       "subject": "משימת ה־AI שלכם הסתיימה"
     },
+    "appWaitlistConfirm": {
+      "cta": "אישור הכתובת",
+      "ignore": "לא ביקשתם את זה? פשוט התעלמו מהאימייל הזה: כתובת שאף אחד לא מאשר נמחקת תוך 7 ימים.",
+      "intro": "ביקשתם שנעדכן אתכם כשאפליקציית Media Manipulator תצא ל-{{platforms}}. אנא אשרו שזו כתובת האימייל שלכם:",
+      "platformAndroid": "Android",
+      "platformBoth": "Android ו-iPhone",
+      "platformIos": "iPhone",
+      "promise": "נשלח לכם אימייל אחד כשהאפליקציה תהיה זמינה לכל טלפון שבחרתם, ואז נמחק את הכתובת שלכם. בלי ניוזלטר, ושום דבר אחר.",
+      "subject": "אשרו את כתובת האימייל שלכם לאפליקציית Media Manipulator",
+      "unsubscribe": "הסרת הכתובת שלי מהרשימה"
+    },
     "common": {
       "brand": "Media Manipulator",
       "greeting": "שלום {{name}},",

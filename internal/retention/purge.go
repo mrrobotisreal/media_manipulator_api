@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/telemetry"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/waitlist"
 )
 
 // MM23 decision 6. Windows for the hourly Postgres purges.
@@ -24,9 +25,15 @@ const (
 	// ToolFeedbackTextRetentionYears clears tool feedback text, reply email and
 	// guest session id (MM164); the counts are kept.
 	ToolFeedbackTextRetentionYears = 2
-	PurgeBatchRows                 = 5000
-	PurgeInterval                  = time.Hour
-	maxPurgeBatchesPerRule         = 200
+	// ConnectorCallsRetentionDays keeps the AI app connector's call record
+	// (MM208 decision 8); disconnected or expired grants go after the same 30 days.
+	ConnectorCallsRetentionDays = 30
+	// ConnectorExpiredGraceDays: expired access tokens and abandoned sign-ins
+	// are deleted a day after they expire (MM208).
+	ConnectorExpiredGraceDays = 1
+	PurgeBatchRows            = 5000
+	PurgeInterval             = time.Hour
+	maxPurgeBatchesPerRule    = 200
 )
 
 // PurgeStore is the slice of *telemetry.Store the purger uses.
@@ -82,6 +89,16 @@ func Cutoff(rule string, now time.Time) time.Time {
 		return day(NotifyOutboxRetentionDays)
 	case telemetry.PurgeToolFeedbackText:
 		return now.AddDate(-ToolFeedbackTextRetentionYears, 0, 0)
+	case telemetry.PurgeConnectorCalls, telemetry.PurgeConnectorGrants:
+		return day(ConnectorCallsRetentionDays)
+	case telemetry.PurgeConnectorTokens, telemetry.PurgeConnectorSessions:
+		return day(ConnectorExpiredGraceDays)
+	case telemetry.PurgeAppWaitlistUnconfirmed:
+		// MM180: unconfirmed addresses, 7 days after the last confirmation email.
+		return now.Add(-waitlist.UnconfirmedRetention)
+	case telemetry.PurgeAppWaitlistExpired:
+		// MM180: every address, 24 months after it was added.
+		return now.AddDate(0, -waitlist.MaxRetentionMonths, 0)
 	case telemetry.PurgeAssistantUsage:
 		// 13 months, the analytics lifecycle (MM104).
 		return now.AddDate(0, -AssistantUsageRetentionMonths, 0)
