@@ -40,7 +40,8 @@ import (
 // guide messages, editResult continuations and the operator are never charged;
 // an anonymous copilot message is 401 sign_in_required before any charge; a
 // copilot message spends one assistant_turns unit, "Plan my edit"
-// ASSISTANT_PLAN_TURN_COST units. The engine refunds them when the upstream
+// ASSISTANT_PLAN_TURN_COST units, each step of "Build it" (MM210)
+// ASSISTANT_BUILD_STEP_TURN_COST units. The engine refunds them when the upstream
 // fails before any content reached the user (MM73).
 
 // AssistantHandler serves /api/assistant/*.
@@ -198,6 +199,8 @@ func (h *AssistantHandler) Capabilities(c *gin.Context) {
 		"frames":          true,
 		"maxFrameBytes":   h.cfg.MaxFrameBytes,
 		"maxMessageChars": assistant.MaxMessageChars,
+		// MM210: what "Plan my edit" and each step of "Build it" spend (the panel shows the build's cost before it starts).
+		"costs":           gin.H{"plan": h.cfg.PlanTurnCost, "buildStep": h.cfg.BuildStepTurnCost},
 		"spendCapReached": h.engine.Spend.Reached(c.Request.Context()),
 		// MM113: the build's content hash (persona + capsules + knowledge + op
 		// schemas); support quotes it from the panel's info menu.
@@ -403,6 +406,10 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 		n := 1
 		if body.Plan {
 			n = h.cfg.PlanTurnCost
+		}
+		if body.BuildStep != nil {
+			// MM210: each step of "Build it" spends ASSISTANT_BUILD_STEP_TURN_COST.
+			n = h.cfg.BuildStepTurnCost
 		}
 		// A plan that does not fit is refused before counting: the middleware
 		// would count the over-limit unit and the user would lose their last
