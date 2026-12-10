@@ -56,8 +56,24 @@ type ConversionHandler struct {
 	// videoSummary serves the MM74 /summarize routes. nil = not mounted.
 	videoSummary *VideoSummaryHandler
 
+	// shutdown closes when the server starts shutting down, so open job event
+	// streams end at once instead of holding http.Server.Shutdown for its whole
+	// timeout. nil = no signal (tests, and a nil channel never fires in select).
+	shutdown <-chan struct{}
+
 	// enqueueAnalysis overrides analysisJobs.Enqueue (tests).
 	enqueueAnalysis func(services.AnalysisJob)
+}
+
+// SetShutdown gives the job event streams the app context's Done channel.
+// http.Server.Shutdown does not cancel the contexts of requests already being
+// served, so without it an open /job/:id/events stream keeps the server up
+// until the shutdown deadline (30 s) on every restart.
+func (h *ConversionHandler) SetShutdown(done <-chan struct{}) {
+	if h == nil {
+		return
+	}
+	h.shutdown = done
 }
 
 // SetJobRecords attaches the durable job lookup (MM24 download-after-restart).

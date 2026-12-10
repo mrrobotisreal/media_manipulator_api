@@ -24,6 +24,8 @@ import (
 //   - the job reaches a terminal status (completed | failed) and the final
 //     snapshot has been flushed, OR
 //   - the client disconnects (ctx done), OR
+//   - the server starts shutting down (SetShutdown); the browser then falls
+//     back to polling, OR
 //   - the subscriber channel closes for any reason.
 func (h *ConversionHandler) StreamJobEvents(c *gin.Context) {
 	jobID := strings.TrimSpace(c.Param("jobId"))
@@ -65,6 +67,8 @@ func (h *ConversionHandler) StreamJobEvents(c *gin.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			return
+		case <-h.shutdown:
 			return
 		case <-keepalive.C:
 			h.jobManager.TouchJobPoll(jobID) // an open stream is a watching tab
