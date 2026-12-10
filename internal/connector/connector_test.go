@@ -339,11 +339,14 @@ func (rg *rig) connect(siteToken string) tokens {
 // ── fake Darkroom tab ────────────────────────────────────────────────────────
 
 type fakeTab struct {
-	mu     sync.Mutex
-	linkID string
-	edits  []assistant.EditsEvent
-	cancel context.CancelFunc
-	done   chan struct{}
+	mu      sync.Mutex
+	linkID  string
+	edits   []assistant.EditsEvent
+	tools   []string
+	plans   [][]string
+	stopped bool
+	cancel  context.CancelFunc
+	done    chan struct{}
 }
 
 func (rg *rig) openTab(siteToken, digest string) *fakeTab {
@@ -370,13 +373,14 @@ func (rg *rig) openTab(siteToken, digest string) *fakeTab {
 				continue
 			}
 			var ev struct {
-				Type, LinkID, CallID, Summary, Tool string
-				Ops                                 json.RawMessage
+				Type, LinkID, CallID, Summary, Tool, Group, App, View string
+				Steps                                                 []string
+				Ops                                                   json.RawMessage
 			}
 			_ = json.Unmarshal([]byte(data), &ev)
 			// Every command names the MCP tool that sent it (the tab's analytics).
-			if (ev.Type == "read" && ev.Tool != ToolGetProject) || (ev.Type == "edits" && ev.Tool != ToolAddText) {
-				rg.t.Errorf("%s command names tool %q", ev.Type, ev.Tool)
+			if (ev.Type == "read" || ev.Type == "edits" || ev.Type == "plan") && (ev.Tool == "" || ev.Group == "" || ev.App == "") {
+				rg.t.Errorf("%s command lacks tool/group/app: %q %q %q", ev.Type, ev.Tool, ev.Group, ev.App)
 			}
 			var answer TabResult
 			switch ev.Type {
@@ -387,12 +391,27 @@ func (rg *rig) openTab(siteToken, digest string) *fakeTab {
 				close(linked)
 				continue
 			case "read":
-				answer = TabResult{Applied: true, Digest: digest}
+				d := digest
+				if ev.View == "transcript" {
+					d = "q1 0.0-2.0: Hello there"
+				}
+				answer = TabResult{Applied: true, Digest: d}
 			case "edits":
 				tab.mu.Lock()
 				tab.edits = append(tab.edits, assistant.EditsEvent{Type: ev.Type, CallID: ev.CallID, Summary: ev.Summary, Ops: ev.Ops})
+				tab.tools = append(tab.tools, ev.Tool+"/"+ev.Group)
 				tab.mu.Unlock()
 				answer = TabResult{Applied: true}
+			case "plan":
+				tab.mu.Lock()
+				tab.plans = append(tab.plans, ev.Steps)
+				tab.mu.Unlock()
+				answer = TabResult{Applied: true}
+			case "stopped":
+				tab.mu.Lock()
+				tab.stopped = true
+				tab.mu.Unlock()
+				continue
 			default:
 				continue
 			}
@@ -514,12 +533,13 @@ func TestWholeSignInFlowReadsAndEdits(t *testing.T) {
 	if err != nil || out.IsError || !strings.Contains(toolText(out), "<document>\nProject: Demo") {
 		t.Fatalf("get_project = %v %+v", err, out)
 	}
-	out, err = cs.CallTool(context.Background(), &mcp.CallToolParams{Name: ToolAddText, Arguments: map[string]any{"text": "Hello", "startSeconds": 2}})
+	out, err = cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "add_title", Arguments: map[string]any{
+		"edits": []any{map[string]any{"template": "title", "lines": []string{"Hello"}, "start": 2, "duration": 4}}}})
 	if err != nil || out.IsError {
-		t.Fatalf("add_text = %v %+v", err, out)
+		t.Fatalf("add_title = %v %+v", err, out)
 	}
 	calls := rg.store.Calls()
-	if len(calls) != 2 || calls[0].Tool != ToolGetProject || calls[0].Outcome != "ok" || calls[1].Tool != ToolAddText || calls[1].OpsCount != 1 || calls[0].App != "claude" {
+	if len(calls) != 2 || calls[0].Tool != ToolGetProject || calls[0].Outcome != "ok" || calls[1].Tool != "add_title" || calls[1].OpsCount != 1 || calls[0].App != "claude" {
 		t.Fatalf("call record %+v", calls)
 	}
 	// The operator is never counted.
@@ -813,15 +833,15 @@ func TestPermissionsAreEnforced(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cs.Close()
-	out, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: ToolAddText, Arguments: map[string]any{"text": "Hi", "startSeconds": 1}})
+	out, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "add_marker", Arguments: map[string]any{"edits": []any{map[string]any{"at": 1, "label": "Hi"}}}})
 	if err != nil || !out.IsError || !strings.Contains(toolText(out), "permission") {
 		t.Fatalf("edit with read-only = %v %+v", err, out)
 	}
 }
 
-// An add_text the server refuses before it reaches the tab (bad arguments) is
-// still a recorded call, as refused, and spends nothing.
-func TestRefusedAddTextIsRecordedAndFree(t *testing.T) {
+// An edit the server refuses before it reaches the tab (ops the schema
+// refuses) is still a recorded call, as refused, and spends nothing.
+func TestRefusedEditIsRecordedAndFree(t *testing.T) {
 	rg := newRig(t, rigOpts{})
 	tk := rg.connect("site-op")
 	rg.openTab("site-op", "Project: Demo")
@@ -831,12 +851,14 @@ func TestRefusedAddTextIsRecordedAndFree(t *testing.T) {
 	}
 	defer cs.Close()
 	before := rg.accounts.count(opUserID)
-	out, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: ToolAddText, Arguments: map[string]any{"text": "   ", "startSeconds": 1}})
+	// A range that ends before it starts passes the tool's JSON Schema but not
+	// the op refinements (opRefinements), so the tab never sees it.
+	out, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "cut_range", Arguments: map[string]any{"edits": []any{map[string]any{"startSeconds": 5, "endSeconds": 2}}}})
 	if err != nil || !out.IsError {
-		t.Fatalf("blank text = %v %+v", err, out)
+		t.Fatalf("reversed range = %v %+v", err, out)
 	}
 	calls := rg.store.Calls()
-	if len(calls) == 0 || calls[len(calls)-1].Tool != ToolAddText || calls[len(calls)-1].Outcome != "refused" {
+	if len(calls) == 0 || calls[len(calls)-1].Tool != "cut_range" || calls[len(calls)-1].Outcome != "refused" {
 		t.Fatalf("call record = %+v", calls)
 	}
 	if got := rg.accounts.count(opUserID); got != before {
@@ -880,13 +902,22 @@ func TestSafetyRules(t *testing.T) {
 	}
 	for _, tool := range list.Tools {
 		name := strings.ToLower(tool.Name + " " + tool.Title)
-		for _, banned := range []string{"export", "delete", "remove", "billing", "account", "subscription", "payment", "render"} {
+		// MM209 decision 5: no job (captions, voiceover, derived audio, export,
+		// a converter tool); MM208 decision 9: no project delete, billing or account.
+		for _, banned := range []string{"export", "render", "billing", "account", "subscription", "payment",
+			"delete_project", "generate", "voiceover", "derive", "job", "upload", "convert", "run_tool", "open_tool"} {
 			if strings.Contains(name, banned) {
 				t.Errorf("tool %q looks like a %s tool", tool.Name, banned)
 			}
 		}
-		if tool.Annotations != nil && tool.Annotations.DestructiveHint != nil && *tool.Annotations.DestructiveHint {
-			t.Errorf("tool %q is marked destructive", tool.Name)
+		if strings.Contains(name, "project") && !(tool.Annotations != nil && tool.Annotations.ReadOnlyHint) {
+			t.Errorf("tool %q acts on a whole project and is not read-only", tool.Name)
+		}
+		// Only the two tools that take clips off the timeline are marked
+		// destructive (each still one undo step).
+		destructive := tool.Annotations != nil && tool.Annotations.DestructiveHint != nil && *tool.Annotations.DestructiveHint
+		if destructive != (tool.Name == "delete_clip" || tool.Name == "cut_range") {
+			t.Errorf("tool %q destructiveHint = %v", tool.Name, destructive)
 		}
 	}
 	one := map[string]any{"op": "add_title", "template": "title", "lines": []string{"x"}, "start": 0, "duration": 1}
@@ -895,7 +926,7 @@ func TestSafetyRules(t *testing.T) {
 		many[i] = one
 	}
 	b, _ := json.Marshal(many)
-	if _, err := rg.s.reg.SendEdits(context.Background(), rg.s.ops, opUserID, ToolAddText, "too many", b); !errors.Is(err, ErrTooManyOps) {
+	if _, err := rg.s.reg.SendEdits(context.Background(), rg.s.ops, opUserID, callMeta{Tool: "add_title", Group: GroupText, App: "claude"}, "too many", b); !errors.Is(err, ErrTooManyOps) {
 		t.Fatalf("%d ops = %v, want ErrTooManyOps", len(many), err)
 	}
 	if outcomeOf(fmt.Errorf("wrapped: %w", ErrTooManyOps), TabResult{}) != "refused" {

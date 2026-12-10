@@ -110,6 +110,9 @@ type Server struct {
 	origins  map[string]struct{}
 	mcp      *mcp.StreamableHTTPHandler
 	schemas  *mcp.SchemaCache
+	// toolDefs is tools/list (MM209), editSpecs the generated edit tools by name.
+	toolDefs  []*mcp.Tool
+	editSpecs map[string]toolSpec
 	now      func() time.Time
 }
 
@@ -142,6 +145,16 @@ func New(d Deps) (*Server, error) {
 		schemas: mcp.NewSchemaCache(), now: time.Now,
 	}
 	s.ostore = &oidcStore{s: d.Store, clients: clients, now: s.now}
+	// The tool list is generated from the studio op schema (MM209 decision 1).
+	built, _, err := buildEditTools(d.Ops.Schema(assistant.SurfaceStudio))
+	if err != nil {
+		return nil, fmt.Errorf("connector: %w", err)
+	}
+	s.toolDefs = connectorToolDefs(built)
+	s.editSpecs = map[string]toolSpec{}
+	for _, b := range built {
+		s.editSpecs[b.spec.Name] = b.spec
+	}
 	for _, o := range append(append([]string{}, AIAppOrigins...), d.Cfg.ExtraOrigins...) {
 		if o = strings.TrimRight(strings.ToLower(strings.TrimSpace(o)), "/"); o != "" {
 			s.origins[o] = struct{}{}
@@ -240,6 +253,7 @@ func Register(engine *gin.Engine, api gin.IRouter, s *Server) {
 	g.GET("/status", s.requireUser, s.Status)
 	g.GET("/link", s.requireUser, s.Link)
 	g.POST("/result", s.requireUser, s.Result)
+	g.POST("/stop", s.requireUser, s.Stop)
 }
 
 func (s *Server) oauth(c *gin.Context) {

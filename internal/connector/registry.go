@@ -19,6 +19,8 @@ const MaxOpsPerCall = 24
 // error result, so each one says what the user should do.
 var (
 	ErrNoTab       = errors.New("Open the project in Darkroom first")
+	// ErrStopped: the user pressed Stop on the AI app banner (MM209 decision 3).
+	ErrStopped     = errors.New("The user pressed Stop in Darkroom, which ended AI app access to that tab. Ask the user to let AI apps work on the project again (the button in Darkroom's AI app banner)")
 	ErrRateLimited = errors.New("Too many calls from this app in the last minute; wait a minute and try again")
 	ErrTabGone     = errors.New("The Darkroom tab closed or was replaced before it answered; open the project in Darkroom and try again")
 	ErrTabTimeout  = errors.New("The Darkroom tab did not answer in time; check that the project is open in Darkroom and try again")
@@ -50,6 +52,8 @@ type TabResult struct {
 type LinkInfo struct {
 	ProjectID string    `json:"projectId"`
 	LinkedAt  time.Time `json:"linkedAt"`
+	// Name is the project's name as the tab reported it (list_projects).
+	Name string `json:"name,omitempty"`
 }
 
 // Link is one Darkroom tab's server-sent-event link. The SSE handler drains
@@ -58,12 +62,14 @@ type LinkInfo struct {
 type Link struct {
 	ID        string
 	ProjectID string
+	Name      string
 	LinkedAt  time.Time
 	owner     string
 	seq       uint64
 	events    chan any
 	gone      chan struct{}
 	replaced  bool
+	stopped   bool
 	closeOnce sync.Once
 }
 
@@ -75,6 +81,9 @@ func (l *Link) Gone() <-chan struct{} { return l.gone }
 
 // Replaced reports whether a newer tab took this project over.
 func (l *Link) Replaced() bool { return l.replaced }
+
+// Stopped reports whether the user pressed Stop on this tab (MM209).
+func (l *Link) Stopped() bool { return l.stopped }
 
 func (l *Link) close() { l.closeOnce.Do(func() { close(l.gone) }) }
 
@@ -92,6 +101,10 @@ type Registry struct {
 	mu      sync.Mutex
 	links   map[string]map[string]*Link // owner uid → project id → link
 	calls   map[string]*pendingCall     // call id → waiting call
+	// stopped: owners whose last ended link was stopped by the user (MM209),
+	// so a call then says why rather than "open the project". Cleared when the
+	// user links a tab again.
+	stopped map[string]bool
 	seq     uint64
 	timeout time.Duration
 	now     func() time.Time
@@ -103,18 +116,19 @@ func NewRegistry(timeout time.Duration) *Registry {
 		timeout = 15 * time.Second
 	}
 	return &Registry{
-		links: map[string]map[string]*Link{}, calls: map[string]*pendingCall{},
+		links: map[string]map[string]*Link{}, calls: map[string]*pendingCall{}, stopped: map[string]bool{},
 		timeout: timeout, now: time.Now,
 	}
 }
 
 // LinkTab registers a tab for (owner, project). One tab per project: an
 // earlier link on the same project is closed as replaced.
-func (r *Registry) LinkTab(uid, projectID string) *Link {
+func (r *Registry) LinkTab(uid, projectID, name string) *Link {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.seq++
-	l := &Link{ID: randomSecret(12), ProjectID: projectID, LinkedAt: r.now().UTC(), owner: uid, seq: r.seq,
+	delete(r.stopped, uid)
+	l := &Link{ID: randomSecret(12), ProjectID: projectID, Name: name, LinkedAt: r.now().UTC(), owner: uid, seq: r.seq,
 		events: make(chan any, 8), gone: make(chan struct{})}
 	byProject := r.links[uid]
 	if byProject == nil {
@@ -153,7 +167,7 @@ func (r *Registry) Links(uid string) []LinkInfo {
 	sort.Slice(ls, func(i, j int) bool { return ls[i].seq > ls[j].seq })
 	out := make([]LinkInfo, 0, len(ls))
 	for _, l := range ls {
-		out = append(out, LinkInfo{ProjectID: l.ProjectID, LinkedAt: l.LinkedAt})
+		out = append(out, LinkInfo{ProjectID: l.ProjectID, LinkedAt: l.LinkedAt, Name: l.Name})
 	}
 	return out
 }
@@ -174,8 +188,9 @@ func (r *Registry) Call(ctx context.Context, uid string, build func(callID strin
 	r.mu.Lock()
 	l := r.newestLocked(uid)
 	if l == nil {
+		err := r.noTabLocked(uid)
 		r.mu.Unlock()
-		return TabResult{}, ErrNoTab
+		return TabResult{}, err
 	}
 	callID := randomSecret(12)
 	p := &pendingCall{owner: uid, linkID: l.ID, ch: make(chan TabResult, 1)}
@@ -223,4 +238,41 @@ func (r *Registry) Deliver(uid, linkID, callID string, res TabResult) error {
 	default:
 	}
 	return nil
+}
+
+func (r *Registry) noTabLocked(uid string) error {
+	if r.stopped[uid] {
+		return ErrStopped
+	}
+	return ErrNoTab
+}
+
+// noTabError is the error a call gets when owner has no linked tab.
+func (r *Registry) noTabError(uid string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.noTabLocked(uid)
+}
+
+// Stop ends owner's link linkID at once because the user pressed Stop on the
+// tab's AI app banner (MM209 decision 3): the tab gets `stopped`, a call
+// waiting on it fails, and later calls fail with ErrStopped until the user
+// links a tab again. It reports whether the link was found.
+func (r *Registry) Stop(uid, linkID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for pid, l := range r.links[uid] {
+		if l.ID != linkID {
+			continue
+		}
+		delete(r.links[uid], pid)
+		if len(r.links[uid]) == 0 {
+			delete(r.links, uid)
+		}
+		l.stopped = true
+		l.close()
+		r.stopped[uid] = true
+		return true
+	}
+	return false
 }
