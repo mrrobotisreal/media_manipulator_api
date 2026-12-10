@@ -1,0 +1,139 @@
+package main
+
+import (
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/limits"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/metrics"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/middleware"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/services"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/telemetry"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/tiers"
+)
+
+// featuresRouter builds the real router the way main does: the reviews and
+// feedback handlers first (from cfg), then setupRouter.
+func featuresRouter(t *testing.T, cfg *config.Config, verifier middleware.TokenVerifier) *gin.Engine {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	prevH, prevA, prevF := reviewHandler, adminEmailsVal, feedbackHandler
+	t.Cleanup(func() { reviewHandler, adminEmailsVal, feedbackHandler = prevH, prevA, prevF })
+	log := slog.New(slog.DiscardHandler)
+	reviewHandler, adminEmailsVal = newReviewsWiring(cfg, &telemetry.Store{}, log)
+	feedbackHandler = newFeedbackWiring(cfg, &telemetry.Store{}, services.NewJobManager(), log)
+	return setupRouter(
+		cfg, nil, nil, nil, nil, nil, nil, nil, tiers.New(cfg), nil, verifier, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, limits.New(nil, cfg, nil, nil), metrics.New(), nil,
+	)
+}
+
+func getFeatures(r *gin.Engine, header map[string]string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/features", nil)
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	r.ServeHTTP(w, req)
+	return w
+}
+
+// MM190 acceptance: GET /api/features is always mounted and always 200, and
+// reports each switch exactly as the routes it describes are mounted.
+func TestFeaturesRouteReportsBothSwitchStates(t *testing.T) {
+	cases := []struct {
+		reviews, feedback bool
+		want              string
+	}{
+		{false, false, `{"reviews":false,"feedback":false}`},
+		{false, true, `{"reviews":false,"feedback":true}`},
+		{true, false, `{"reviews":true,"feedback":false}`},
+		{true, true, `{"reviews":true,"feedback":true}`},
+	}
+	for _, tc := range cases {
+		cfg := config.Load()
+		cfg.Reviews.Enabled, cfg.Feedback.Enabled, cfg.Admin.Emails = tc.reviews, tc.feedback, nil
+		cfg.TierQuotaEnabled = true
+		r := featuresRouter(t, cfg, nil)
+		w := getFeatures(r, nil)
+		if w.Code != http.StatusOK || w.Body.String() != tc.want {
+			t.Errorf("reviews=%v feedback=%v: %d %s, want 200 %s", tc.reviews, tc.feedback, w.Code, w.Body.String(), tc.want)
+		}
+		if got := w.Header().Get("Cache-Control"); got != "public, max-age=300" {
+			t.Errorf("reviews=%v feedback=%v: Cache-Control = %q", tc.reviews, tc.feedback, got)
+		}
+		if w.Header().Get(middleware.HeaderQuotaLimit) != "" {
+			t.Errorf("features must not carry quota headers")
+		}
+		// The answer matches the routes: a switch reported off is the
+		// router's plain 404; one reported on is mounted (503 with no DB).
+		fb := serve(r, http.MethodGet, "/api/feedback/jobs/x")
+		if tc.feedback != (fb.Code != http.StatusNotFound) {
+			t.Errorf("feedback=%v but GET /api/feedback/jobs/x = %d", tc.feedback, fb.Code)
+		}
+		rv := serve(r, http.MethodGet, "/api/reviews/featured")
+		if tc.reviews != (rv.Code != http.StatusNotFound) {
+			t.Errorf("reviews=%v but GET /api/reviews/featured = %d", tc.reviews, rv.Code)
+		}
+	}
+}
+
+// No auth needed: no header, a guest session header, a Bearer token the
+// verifier rejects and a signed-in caller all get the same 200; no
+// Set-Cookie, nothing per caller.
+func TestFeaturesRouteNeedsNoAuth(t *testing.T) {
+	cfg := config.Load()
+	cfg.Feedback.Enabled = true
+	verifier := &fakeProjectVerifier{tokens: map[string]*middleware.Principal{
+		"good": {UID: "u1", Email: "a@example.com", EmailVerified: true},
+	}}
+	r := featuresRouter(t, cfg, verifier)
+	for name, h := range map[string]map[string]string{
+		"anonymous":     nil,
+		"guest session": {"X-MM-Session-ID": "sess_1"},
+		"bad token":     {"Authorization": "Bearer nope"},
+		"signed in":     {"Authorization": "Bearer good"},
+	} {
+		w := getFeatures(r, h)
+		if w.Code != http.StatusOK || w.Body.String() != `{"reviews":false,"feedback":true}` {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+		if w.Header().Get("Set-Cookie") != "" {
+			t.Errorf("%s: Set-Cookie %q", name, w.Header().Get("Set-Cookie"))
+		}
+	}
+	// The tokens really reached the verifier: a rejected one did not turn the
+	// answer into a 401.
+	if !verifier.saw("nope") || !verifier.saw("good") {
+		t.Fatal("the Bearer tokens were never verified; the no-auth cases prove nothing")
+	}
+}
+
+// The site reads it cross-origin with a plain GET (no preflight): the CORS
+// allowlist answers for the site's origin.
+func TestFeaturesRouteCORS(t *testing.T) {
+	r := featuresRouter(t, config.Load(), nil)
+	w := getFeatures(r, map[string]string{"Origin": "https://www.media-manipulator.com"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("code %d", w.Code)
+	}
+	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "https://www.media-manipulator.com" {
+		t.Fatalf("Access-Control-Allow-Origin = %q", got)
+	}
+}
+
+// Before main builds the handlers (and in tests that never do), both switches
+// read off: nil handlers mount nothing, so the answer still matches.
+func TestPublicFeaturesNilHandlersAreOff(t *testing.T) {
+	prevH, prevF := reviewHandler, feedbackHandler
+	t.Cleanup(func() { reviewHandler, feedbackHandler = prevH, prevF })
+	reviewHandler, feedbackHandler = nil, nil
+	if f := publicFeatures(); f.Reviews || f.Feedback {
+		t.Fatalf("nil handlers = %+v", f)
+	}
+}

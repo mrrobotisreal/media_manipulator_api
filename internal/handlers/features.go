@@ -1,0 +1,46 @@
+package handlers
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+)
+
+// Public feature switches (MM190). GET /api/features is public, always mounted
+// and always 200: {"reviews": <bool>, "feedback": <bool>}, cached for five
+// minutes. It replaces the UI's old "is feedback on?" probe, which asked for a
+// job that cannot exist (GET /api/feedback/jobs/feedback-probe) and read the
+// 404, so every tab showed one failed request in its console and in any audit.
+//
+// It reports only switches that already change what any visitor sees: whether
+// /api/reviews/* (REVIEWS_ENABLED) and /api/feedback/* (FEEDBACK_ENABLED) are
+// mounted. No auth, no session, no personal data: the same answer for
+// everyone, never quota-charged and outside every route bucket (the global
+// per-IP guard still applies).
+
+const featuresCacheControl = "public, max-age=300"
+
+// Features is the exact JSON the UI reads. A new switch is a new field; a
+// client ignores the ones it does not know.
+type Features struct {
+	Reviews  bool `json:"reviews"`
+	Feedback bool `json:"feedback"`
+}
+
+// FeaturesHandler serves GET /api/features. The switches are read once, at
+// startup, like the routes they describe.
+type FeaturesHandler struct {
+	features Features
+}
+
+// NewFeaturesHandler builds the handler for one fixed answer.
+func NewFeaturesHandler(f Features) *FeaturesHandler { return &FeaturesHandler{features: f} }
+
+// Register mounts the route on r.
+func (h *FeaturesHandler) Register(r gin.IRoutes) { r.GET("/features", h.Get) }
+
+// Get answers 200 with the switches.
+func (h *FeaturesHandler) Get(c *gin.Context) {
+	c.Header("Cache-Control", featuresCacheControl)
+	c.JSON(http.StatusOK, h.features)
+}
