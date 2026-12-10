@@ -64,6 +64,10 @@ var studioReference = map[string]struct {
 	"studio-tighten-pauses":             {"Cut the two long pauses down to a breath each, about 3.4 s shorter.", `[{"op":"ripple_delete_range","startSeconds":7.15,"endSeconds":8.85},{"op":"ripple_delete_range","startSeconds":2.75,"endSeconds":4.65}]`, false, nil},
 	"studio-tighten-pauses-stale":       {"The captions no longer match the timeline, so I cannot find the pauses. Generate captions again first.", "", false, []Action{{Kind: "generate_captions"}}},
 	"studio-tighten-pauses-no-captions": {"I find pauses from caption word timings. Generate captions first, then ask again.", "", false, []Action{{Kind: "generate_captions"}}},
+	// MM210 Medi builds an edit (fixture studio/bin-three-clips.txt: beach 20 s, city 30 s, sunset 15 s, empty timeline).
+	"studio-assemble-from-bin": {"The three clips are on V1, one after another.", `[{"op":"add_clip","assetId":"beach"},{"op":"add_clip","assetId":"city"},{"op":"add_clip","assetId":"sunset"}]`, false, nil},
+	"studio-cut-to-length":     {"A 20-second cut: 7 s of beach, 7 s of city, 6 s of sunset, with a title over the start.", `[{"op":"add_clip","assetId":"beach","sourceIn":2,"sourceOut":9},{"op":"add_clip","assetId":"city","sourceIn":5,"sourceOut":12},{"op":"add_clip","assetId":"sunset","sourceIn":1,"sourceOut":7},{"op":"add_title","template":"title","lines":["Summer"],"start":0,"duration":3,"animateIn":"fade"}]`, false, nil},
+	"studio-no-music-in-bin":   {"There is no music in your media bin, and I cannot add music that is not there. Import a track into the bin and I will lay it under the clips.", "", false, nil},
 }
 
 func TestStudioCasesPassableWithRealOps(t *testing.T) {

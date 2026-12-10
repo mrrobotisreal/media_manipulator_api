@@ -61,6 +61,11 @@ func urlPrefix(locale string) string {
 	return "/" + locale[:2]
 }
 
+// URLPrefix is the site's URL prefix for a locale ("" for English, "/de",
+// "/es-mx", ...), for links built outside the renderer (MM180's waitlist
+// redirects).
+func URLPrefix(locale string) string { return urlPrefix(locale) }
+
 // isRTL reports right-to-left locales.
 func isRTL(locale string) bool {
 	l := LocaleOrDefault(locale)

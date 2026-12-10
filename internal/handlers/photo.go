@@ -76,6 +76,7 @@ type PhotoHandler struct {
 	pipe     *PhotoPipeline
 	capsOnce sync.Once
 	caps     PhotoCaps
+	psd      psdState // MM220 (photo_psd.go)
 	// outlines is the MM221 conformance check (built on first use from
 	// CONTENT_STUDIO_FONTS_DIR and the caption catalogue; see checkOutlines).
 	outlinesOnce sync.Once
@@ -94,16 +95,23 @@ const (
 )
 
 // photoAcceptedExts is the accepted source set: the /upload image set plus
-// HEIC/HEIF/TIFF/BMP/AVIF/WebP/GIF (first frame). SVG is refused.
+// HEIC/HEIF/TIFF/BMP/AVIF/WebP/GIF (first frame) and, since MM220, Photoshop
+// PSD/PSB (the stored composite, frame [0]; only while the server's
+// ImageMagick lists a PSD reader, photo_psd.go). SVG is refused.
 var photoAcceptedExts = map[string]string{
 	"jpg": "jpg", "jpeg": "jpg", "png": "png", "webp": "webp", "avif": "avif",
 	"tif": "tiff", "tiff": "tiff", "bmp": "bmp", "gif": "gif", "heic": "heic", "heif": "heif",
+	"psd": "psd", "psb": "psb",
 }
 
 var photoExtMime = map[string]string{
 	"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "avif": "image/avif",
 	"tiff": "image/tiff", "bmp": "image/bmp", "gif": "image/gif", "heic": "image/heic", "heif": "image/heif",
+	"psd": "image/vnd.adobe.photoshop", "psb": "image/vnd.adobe.photoshop",
 }
+
+// photoUnsupportedMessage is the photo_unsupported_source message.
+const photoUnsupportedMessage = "Aperture opens JPG, PNG, WebP, AVIF, TIFF, BMP, GIF, HEIC and HEIF photos"
 
 // photoFileRe matches the only relpaths /files/*relpath serves: two safe
 // segments, masks/<id>.png or bases/<hash>.png.
@@ -441,10 +449,11 @@ func (h *PhotoHandler) withSource(doc []byte, w, hgt int) ([]byte, error) {
 
 // Capabilities handles GET /photo/capabilities (anyone).
 //
-//	200 {enabled, render, formats, maxMegapixels, photoProjects, photoBatch, photoPresets, photoContentLayers, aiMasks, heal, tier}
+//	200 {enabled, render, formats, maxMegapixels, photoProjects, photoBatch, photoPresets, photoContentLayers, aiMasks, heal, psd, tier}
 //
 // render, aiMasks and heal report whether the renderer venv, rembg and LaMa are
-// installed (checked once, cached; MM96).
+// installed (checked once, cached; MM96). psd (MM220) is whether ImageMagick
+// listed a PSD reader at start-up: Photoshop files open only then.
 func (h *PhotoHandler) Capabilities(c *gin.Context) {
 	tier := tiers.TierAnonymous
 	limits := tiers.Limits{PhotoMaxMegapixels: 12, PhotoContentLayers: 8}
@@ -464,6 +473,7 @@ func (h *PhotoHandler) Capabilities(c *gin.Context) {
 		"photoContentLayers": limits.PhotoContentLayers,
 		"aiMasks":            caps.AIMasks,
 		"heal":               caps.Heal,
+		"psd":                h.psdReadable(),
 		"tier":               string(tier),
 	})
 }
@@ -509,9 +519,9 @@ func (h *PhotoHandler) ListProjects(c *gin.Context) {
 //	201  {project, doc} with status ready
 //	401  sign_in_required
 //	403  {"error":"photo_projects_limit","limit","used","upgradePath"}
-//	413  photo_file_too_large {maxBytes} | photo_too_many_pixels {maxMegapixels}
-//	415  photo_unsupported_source (SVG and non-image types)
-//	422  photo_doc_invalid
+//	413  photo_file_too_large {maxBytes} | photo_too_many_pixels {maxMegapixels, psd?}
+//	415  photo_unsupported_source (SVG and non-image types; PSD/PSB without a reader)
+//	422  photo_doc_invalid | photo_psd_no_composite {psd} (MM220)
 //	502  photo_ingest_failed (the row is kept with status failed)
 func (h *PhotoHandler) CreateProject(c *gin.Context) {
 	if !h.ready(c) {
@@ -565,9 +575,18 @@ func (h *PhotoHandler) CreateProject(c *gin.Context) {
 	ext, accepted := photoAcceptedExts[strings.ToLower(strings.TrimPrefix(filepath.Ext(fh.Filename), "."))]
 	if !accepted || photoLooksLikeSVG(fh) {
 		c.JSON(http.StatusUnsupportedMediaType, gin.H{
-			"error": "photo_unsupported_source", "message": "Aperture opens JPG, PNG, WebP, AVIF, TIFF, BMP, GIF, HEIC and HEIF photos",
+			"error": "photo_unsupported_source", "message": photoUnsupportedMessage,
 		})
 		return
+	}
+	// MM220: a Photoshop file is checked before a row exists.
+	var psd *services.PSDHeader
+	if services.IsPhotoPSDExt(ext) {
+		hdr, ok := h.admitPSD(c, fh)
+		if !ok {
+			return
+		}
+		psd = &hdr
 	}
 	var docRaw []byte
 	if d := strings.TrimSpace(c.PostForm("doc")); d != "" {
@@ -632,6 +651,12 @@ func (h *PhotoHandler) CreateProject(c *gin.Context) {
 		h.discard(c, id, userID)
 		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "photo_too_many_pixels", "maxMegapixels": tooMany.MaxMegapixels})
 		return
+	case psd != nil && isPSDNoComposite(ierr):
+		// MM220: saved without a flattened preview. A refusal like the pixel
+		// ceiling: nothing is kept.
+		h.discard(c, id, userID)
+		psdNoComposite(c, *psd)
+		return
 	case ierr != nil:
 		h.logger.Warn("photo: ingest failed", "project", id, "error", ierr.Error())
 		h.failIngest(c, id, ierr.Error())
@@ -650,7 +675,11 @@ func (h *PhotoHandler) CreateProject(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Failed to create project"})
 		return
 	}
-	c.JSON(http.StatusCreated, photoDocResponse(done))
+	resp := photoDocResponse(done)
+	if psd != nil {
+		resp["psd"] = psdBody(*psd)
+	}
+	c.JSON(http.StatusCreated, resp)
 }
 
 func (h *PhotoHandler) failIngest(c *gin.Context, id, msg string) {

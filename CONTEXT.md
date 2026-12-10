@@ -38,7 +38,7 @@ Captions mode `embedded` (Premium+, token `subs_embedded`): the project's cues (
 _Avoid_: calling it "soft subs" in UI copy (the dialog says "Embedded track").
 
 **Word timings** (MM121):
-A caption cue's optional `words` (`{text, startSeconds, endSeconds, emphasis?}`), one per caption unit of the text (`models.CaptionUnits`). Only the Darkroom caption job asks Whisper for them (`TranscribeOptions.WordTimestamps`); `SegmentsToCuesUntil` groups words into cues (sentence end or a gap >= 150 ms breaks; Han/kana spread per character) and drops words inside a trailing silence. The sanitizer keeps a list only when it is complete and valid.
+A caption cue's optional `words` (`{text, startSeconds, endSeconds, emphasis?}`), one per caption unit of the text (`models.CaptionUnits`). The Darkroom caption job asks Whisper for them (`TranscribeOptions.WordTimestamps`; since MM200 the public transcription tool does too, for its JSON file only, when the visitor ticks "Word timings"); `SegmentsToCuesUntil` groups words into cues (sentence end or a gap >= 150 ms breaks; Han/kana spread per character) and drops words inside a trailing silence. The sanitizer keeps a list only when it is complete and valid.
 
 **Caption look** (MM121):
 A named, complete `StudioCaptionStyle` in `models.StudioCaptionLooks` (`bold_pop`, `karaoke_classic`, `clean_highlight`, `minimal`, `neon`, `podcast`); `lookId` records it. An anonymous save naming a non-allowlisted look or animation is rewritten to the nearest allowed one (`models.ApplyAnonCaptionAllowlist`). The burn-in `.ass` comes from `services.BuildASS` (karaoke `\kf`, highlight, pop, word box, per-cue script font fallback), held identical to the UI generator by `testdata/captions/*.{json,ass}`; ffmpeg's `subtitles=` gets `fontsdir` = `CONTENT_STUDIO_FONTS_DIR`, which holds every **caption font** (`models.StudioCaptionFonts`).
@@ -97,6 +97,10 @@ Pro's own `Vector*` limits (`TIER_PRO_VECTOR_*`): 150 exports/day, Premium's for
 **Billing currency** (MM69):
 `usd` or `eur` (`billing.CurrencyUSD` / `CurrencyEUR`), sold at the same numerals. A Checkout Session always carries one: the request's, or the Stripe Customer's locked currency, which takes precedence (a mismatch answers 409 `currency_locked`). `mm_users.billing_currency` mirrors `Subscription.currency`, and `mm_user_settings.currency` stores the user's choice. The geographic default (`BILLING_EUR_COUNTRIES`) is display-only and is never used to charge.
 _Avoid_: converting amounts, adding USD and EUR together, or reading the currency from the item price, which is only the multi-currency Price's default.
+
+**Speaker labels** (MM200):
+A transcription option (`speakers`, `speakerCount` auto or 2-8) that names each line "Speaker 1", "Speaker 2" in order of first speech, in English in every output file. It runs pyannote.audio's speaker model inside whisper-ctranslate2 from a separate venv (`TRANSCRIBE_SPEAKERS_BIN`), behind `TRANSCRIBE_SPEAKERS_ENABLED` (default off; reported by `GET /api/features` as `speakers`), under scheduler Kind `whisper-ct2[speakers]`, which never bursts. The voice signatures it computes live only inside that process and are gone when the job's working files are.
+_Avoid_: "diarization" in user-facing copy; naming speakers.
 
 **Video summary** (MM74, ADR-0014):
 A staged job (tool `video_summary`, mode `summarize`) that turns a video or audio file into `summary.json` + `summary.md`: title, 3-6 sentence summary, timestamped chapters, topics, on-screen text, visual and speech paragraphs, language, caveats. Stages `probe`, `audio` (Whisper) ∥ `frames` (scene-aware sampling), `vision` (VLM notes per batch of four frames with that window's transcript), `synthesis` (one text-model call, schema-validated, one repair retry), `render`. Routes `/api/summarize/*`; one `ai_ops`; sign-in required (anonymous frame budget 0). Distinct from the internal **analysis** (`analysis_queue.go`, `analysis.json`), which shares the frame/VLM helpers in `vlm.go` but is product intelligence, never shown to users.
@@ -226,6 +230,10 @@ _Avoid_: "job" (a job is the user's work; a burst run is one attempt to run it r
 **Burst profile** (MM124):
 A row of the table in `internal/burst/profiles.go`, keyed by scheduler `Kind`: worker family, minimum GPU memory, ordered instance-type candidates, disk, prewarm files, seed hold-time and remote timeout. Rows marked `Never` (face detect, Aperture interactive, analysis) are explicit so a new GPU tool cannot silently become burstable; a test fails when a `GPURequest` Kind has no row.
 
+**Stem split** (MM201):
+The `split_stems` AI audio operation behind the vocal remover's "Split into stems" mode: one Demucs run returns a ZIP (`<name>_stems.zip`) of 2 (vocals, instrumental), 4 (vocals, drums, bass, other) or 6 (plus guitar and piano) stems, each in the format `ResolveStemFormat` gives. One `ai_ops` whatever the count. Six runs `AI_DEMUCS_6S_MODEL` and is accepted only while `AI_DEMUCS_6S_ENABLED` is on (reported as `stems6` by `GET /api/features`); it schedules as kind `demucs[6s]`, a Never burst row until the audio image copies its weights. 2 and 4 schedule as `demucs`.
+_Avoid_: "multitrack" (that is Darkroom's timeline); "4 jobs" (it is one run and one allowance).
+
 **Worker family** (MM124):
 Which AMI holds a profile's runtime: `image`, `audio`, `video`, `restore`, `ollama`, `voices` (design §9). `BURST_AMIS` maps `family:arch` to an AMI id.
 
@@ -283,6 +291,10 @@ _Avoid_: "published" for featured (approved = published; featured = on the marqu
 A private answer about one result, or a message from the general "Send feedback" box: a row of `mm_tool_feedback`. `kind = result` is one record per job per viewer (the account, or the guest's `X-MM-Session-ID`), upserted when the vote changes; the job must be the caller's (downloads' ownership rule, else 404) and its facts (`tool`, `mode`, `media_kind`, `job_status`, `job_error_code`, `duration_ms`, `input_size_bucket`) are copied by the server, never sent by the client. `kind = general` carries a `general_kind` (`idea`, `problem`, `other`), a `page_path` and, for guests, an optional `reply_email`. Never public: only the admin inbox (`/api/admin/feedback`, `status` `new`/`read`/`actioned`/`archived` plus an `admin_note`) reads it. Text, email and session id are nulled after 2 years; account deletion anonymises it; the export lists it as `feedback.json`. Dark until `FEEDBACK_ENABLED`.
 _Avoid_: "review" (a review is public, per account, starred), "rating", "survey".
 
+**App waitlist** (MM180):
+An email address left on the home page or in the footer for **one** email when the Media Manipulator app is available for the platform ticked (Android, iPhone): a row of `mm_app_waitlist`, one per lower-cased address, double opt-in (`confirmed_at`), with hashed confirm and unsubscribe tokens. `POST /api/waitlist` answers 202 for every plausible address, so it never reveals who is listed. Unconfirmed rows go after 7 days, every row after 24 months; unsubscribe and account deletion delete at once; the launch email (a later ticket) deletes each row it reaches. Counts only in `/api/admin/waitlist/summary`.
+_Avoid_: "newsletter", "subscribers", "mailing list" (it is one email, then gone).
+
 **Verdict** (MM164):
 A result record's answer: `up`, `down` or `failed`. `failed` is a failure report and needs a failed job; `up`/`down` need a completed one (`422 verdict_mismatch`). The admin summary's `down_rate` is `down / (up + down)` per tool; failure reports are counted apart (`failed_reported`). NULL on a general record (whose general kind rides in the outbox payload's `verdict`).
 _Avoid_: "thumbs" in code; "score".
@@ -290,3 +302,19 @@ _Avoid_: "thumbs" in code; "score".
 **Reason** (MM164):
 A closed-vocabulary key picked with a verdict, validated in `internal/feedback` and localised by the UI (`feedback.reasons.<key>`). Down: `quality`, `not_expected`, `too_slow`, `wrong_settings`, `other`, plus the family extras `artifacts`, `audio_artifacts`, `inaccurate_text`, `export_mismatch`; failed: `failed_on_file`, `too_long`, `unhelpful_error`, `other`; up: none. The API checks the set per verdict, not per tool family (the slug → family table is the UI's). Analytics and the outbox carry only `reasons_count`, never the keys.
 _Avoid_: "tag", "category".
+
+**Connector** (MM208, `docs/design/DARKROOM_AGENT_MCP.md`, `internal/connector`):
+An outside AI app (Claude, ChatGPT) signed in to one account through OAuth and calling the MCP server at `PUBLIC_API_BASE_URL/mcp` to read or edit the project open in that account's Darkroom tab. Behind `MCP_ENABLED`; `MCP_PUBLIC=false` keeps it to operators. Replaces the MM184 spike.
+_Avoid_: "integration", "plugin", "agent" for the app itself (the agent is the AI app; the connector is our side).
+
+**Grant** (MM208):
+One account's consent to one AI app (`mm_connector_grants`): the app, its client ID, the redirect host, the permissions, connected and last-used times. It holds the hashes of the current auth code and refresh token; its access tokens are rows of `mm_connector_tokens`. Disconnect revokes the grant and deletes its tokens; account deletion cascades it. Shown in Account → **Connected apps**.
+_Avoid_: "session" (a session is the sign-in in progress, `mm_connector_sessions`), "client" for the grant, and a bare "grant" where a **tier grant** (`mm_tier_grants`, an operator giving an account a plan) could be meant: say "connector grant" there.
+
+**Permission** (MM208):
+One of three OAuth scopes a grant holds: `darkroom:read` (see the open project), `darkroom:edit` (change it, one undo step per call), `tools:run` (run media tools). Every tool checks its permission on each call.
+_Avoid_: "role", "access level".
+
+**Connector call** (MM208):
+One MCP tool call that reached the account's tab. Counted per account per UTC day in `mm_usage_counters` (metric `connector_calls`, `connectorCallsPerDay` in `/api/tiers`, refunded when nothing was delivered) and recorded in `mm_connector_calls` (tool, outcome `ok`/`refused`/`error`, op count, duration; kept 30 days). Separate from Medi's turns.
+_Avoid_: "request" (one MCP request may carry no tool call), "turn".

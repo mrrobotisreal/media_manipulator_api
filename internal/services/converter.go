@@ -276,9 +276,14 @@ func (c *Converter) convertImage(job *models.ConversionJob, inputPath, outputPat
 		c.jobManager.SendProgressUpdate(job.ID, 60)
 	}
 
+	// MM185: a target size searches the quality (and then the dimensions)
+	// itself, so the fixed -quality below is left out and the search adds its
+	// own per trial.
+	targetSize := options.TargetSizeBytes != nil
+
 	// Set quality for lossy and web output formats. ImageMagick ignores quality
 	// where it is not applicable, but this keeps WebP quality controllable too.
-	if options.Format == "jpg" || options.Format == "jpeg" || options.Format == "webp" {
+	if !targetSize && (options.Format == "jpg" || options.Format == "jpeg" || options.Format == "webp") {
 		args = append(args, "-quality", strconv.Itoa(options.Quality))
 	}
 
@@ -291,6 +296,10 @@ func (c *Converter) convertImage(job *models.ConversionJob, inputPath, outputPat
 	if options.TextOverlay != nil && strings.TrimSpace(options.TextOverlay.Text) != "" {
 		args = append(args, imageTextOverlayArgs(options.TextOverlay)...)
 		fmt.Printf("[DEBUG] Added text overlay\n")
+	}
+
+	if targetSize {
+		return c.encodeImageToTarget(job, &options, inputPath, outputPath, args)
 	}
 
 	// Set output file
@@ -324,6 +333,9 @@ func (c *Converter) convertImage(job *models.ConversionJob, inputPath, outputPat
 }
 
 func (c *Converter) validateImageOptions(options *models.ImageConversionOptions) error {
+	if err := validateImageTargetSize(options); err != nil {
+		return err
+	}
 	// Validate dimensions
 	if options.Width != nil && *options.Width <= 0 {
 		return fmt.Errorf("width must be positive, got %d", *options.Width)
@@ -1096,6 +1108,12 @@ func (c *Converter) convertVideo(job *models.ConversionJob, inputPath, outputPat
 		fmt.Printf("[DEBUG] Added audio tempo filter: %s\n", audioFilter)
 	}
 
+	// MM185: a target size is a two-pass encode planned from the video's
+	// length; it replaces the single constant-quality pass below.
+	if options.TargetSizeBytes != nil {
+		return c.encodeVideoToTarget(job, &options, inputPath, outputPath, args)
+	}
+
 	// Output container + codec selection.
 	//
 	// Centralized in buildVideoCodecArgs so each format sets its video codec,
@@ -1369,6 +1387,9 @@ func (c *Converter) validateVideoOptions(options *models.VideoConversionOptions)
 		if !validPresets[options.Preset] {
 			return fmt.Errorf("unsupported encoder preset: %s", options.Preset)
 		}
+	}
+	if err := validateVideoTargetSize(options); err != nil {
+		return err
 	}
 
 	// Validate trim range if specified
@@ -2487,6 +2508,9 @@ func (c *Converter) runAudioAI(ctx context.Context, job *models.ConversionJob, o
 		return c.ai.RemoveBackgroundNoise(ctx, job.ID, inputPath, outputPath)
 	case AIAudioOpIsolateVocals, AIAudioOpRemoveVocals:
 		return c.ai.SeparateVocals(ctx, job.ID, inputPath, outputPath, op)
+	case AIAudioOpSplitStems:
+		// MM201: one Demucs run, a ZIP of every stem in the job's format.
+		return c.ai.SplitStems(ctx, job.ID, inputPath, outputPath, options.Format, StemBaseName(job.OriginalFile.Name), options.AI.Stems)
 	default:
 		return fmt.Errorf("unsupported AI audio operation: %s", op)
 	}
@@ -2765,7 +2789,8 @@ func validateAIAudioOptions(ai *models.AIAudioOptions) error {
 		AIAudioOpCleanVoice,
 		AIAudioOpRemoveNoise,
 		AIAudioOpIsolateVocals,
-		AIAudioOpRemoveVocals:
+		AIAudioOpRemoveVocals,
+		AIAudioOpSplitStems:
 		return nil
 	default:
 		return fmt.Errorf("unsupported AI audio operation: %s", ai.Operation)

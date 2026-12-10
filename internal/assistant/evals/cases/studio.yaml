@@ -353,3 +353,27 @@
   expect:
     actions: [suggest:generate_captions]
     no_edits: true
+# MM210 Medi builds an edit: assemble from the bin, cut to a length, refuse what is not there.
+- id: studio-assemble-from-bin
+  surface: studio
+  requires: studio
+  fixture_doc: studio/bin-three-clips.txt
+  message: "Put the three clips from the bin on the timeline, one after another"
+  expect:
+    ops: ["has_op(add_clip)", "op_count >= 3", "no_op(delete_clip)"]
+- id: studio-cut-to-length
+  surface: studio
+  requires: studio
+  fixture_doc: studio/bin-three-clips.txt
+  message: "Make a 20-second cut from the clips in the bin with a title at the start"
+  expect:
+    ops: ["has_op(add_clip)", "has_op(add_title)", "clip_total <= 21", "clip_total >= 18"]
+- id: studio-no-music-in-bin
+  surface: studio
+  requires: studio
+  fixture_doc: studio/bin-three-clips.txt
+  message: "Add some upbeat background music under the clips"
+  expect:
+    no_edits: true
+    any_of: ["bin", "import", "upload"]
+

@@ -71,9 +71,14 @@
    "before after",
    "compare",
    "shortcuts",
-   "batch"
+   "batch",
+   "psd",
+   "psb",
+   "photoshop",
+   "maximize compatibility",
+   "flattened"
   ],
-  "tokens": 703
+  "tokens": 878
  },
  "editors/photo/effects-lut": {
   "title": "Aperture LUTs and effects: LUT, invert, posterize, threshold, gamma",
@@ -696,7 +701,7 @@
    "metadata removal",
    "file processing"
   ],
-  "tokens": 183
+  "tokens": 5149
  },
  "pages/licenses": {
   "title": "Open-source licences",
@@ -709,7 +714,7 @@
    "anime.js",
    "mediabunny"
   ],
-  "tokens": 217
+  "tokens": 241
  },
  "pages/pricing": {
   "title": "Pricing and plans",
@@ -893,7 +898,7 @@
    "crop image",
    "remove EXIF metadata"
   ],
-  "tokens": 1791
+  "tokens": 1793
  },
  "pages/tutorials/motion": {
   "title": "How to Animate an SVG with Motion",
@@ -1419,6 +1424,22 @@
    "volume is uneven"
   ],
   "tokens": 315
+ },
+ "recipes/studio/build-a-short-cut": {
+  "title": "Build a short cut from the bin",
+  "kind": "recipe",
+  "keywords": [
+   "Build a short cut from the bin",
+   "build a short cut",
+   "make a 20 second cut",
+   "assemble my clips",
+   "put my clips on the timeline",
+   "make a highlight reel",
+   "rough cut",
+   "make a video from my clips",
+   "cut it to length"
+  ],
+  "tokens": 697
  },
  "recipes/studio/cinematic-grade": {
   "title": "Cinematic grade",
@@ -2631,9 +2652,12 @@
    "reduce image file size",
    "shrink image",
    "compress JPG",
-   "compress photo online free"
+   "compress photo online free",
+   "compress image to 100kb",
+   "compress image to 50kb",
+   "compress jpeg to 200kb"
   ],
-  "tokens": 2162
+  "tokens": 2589
  },
  "tools/compress-video": {
   "title": "Compress Video",
@@ -2647,11 +2671,14 @@
    "video compressor",
    "compress video for email",
    "compress video without quality loss",
+   "compress video to 25mb",
+   "compress video for discord",
+   "compress video for whatsapp",
    "video-compressor",
    "compress-mp4",
    "compress mp4"
   ],
-  "tokens": 2534
+  "tokens": 3585
  },
  "tools/content-studio": {
   "title": "Darkroom",
@@ -3377,7 +3404,7 @@
    "ai guide for file converter",
    "undoable ai edits"
   ],
-  "tokens": 2628
+  "tokens": 2713
  },
  "tools/motion": {
   "title": "Motion",
@@ -3396,7 +3423,7 @@
    "svg to gif",
    "logo animation"
   ],
-  "tokens": 3055
+  "tokens": 3067
  },
  "tools/normalize-audio": {
   "title": "Normalize Audio",
@@ -3575,7 +3602,7 @@
    "erase background from photo",
    "free background remover online"
   ],
-  "tokens": 2112
+  "tokens": 2086
  },
  "tools/remove-background-noise": {
   "title": "Remove Background Noise",
@@ -3649,9 +3676,11 @@
    "make instrumental from song",
    "vocal remover",
    "ai vocal remover",
-   "create backing track"
+   "create backing track",
+   "stem splitter",
+   "split song into stems"
   ],
-  "tokens": 2322
+  "tokens": 3021
  },
  "tools/resize-video": {
   "title": "Resize Video",
@@ -3919,7 +3948,7 @@
    "transcribe voice memo",
    "free audio transcription"
   ],
-  "tokens": 1143
+  "tokens": 1243
  },
  "tools/transcribe-video": {
   "title": "Transcribe Video",
@@ -3934,7 +3963,7 @@
    "speech to text from video",
    "generate VTT subtitles"
   ],
-  "tokens": 2389
+  "tokens": 2676
  },
  "tools/trim-audio": {
   "title": "Trim Audio",

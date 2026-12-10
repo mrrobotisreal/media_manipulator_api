@@ -1,0 +1,12 @@
+Darkroom timeline (times in seconds; video tracks stack upward: V2 draws over V1; keyframe t is seconds from the clip start).
+canvas 1920x1080 @ 30 fps · duration 0s · playhead 0s
+captions: none
+selected: none
+media bin (3 files, 3 unused; add_clip assetId):
+  beach · video "beach.mp4" · 20s · unused
+  city · video "city.mp4" · 30s · unused
+  sunset · video "sunset.mp4" · 15s · unused
+track V1 (video) · 0 clips:
+  (empty)
+track A1 (audio) · 0 clips:
+  (empty)

@@ -7,16 +7,21 @@ import (
 )
 
 // Public feature switches (MM190). GET /api/features is public, always mounted
-// and always 200: {"reviews": <bool>, "feedback": <bool>}, cached for five
+// and always 200: {"reviews": <bool>, "feedback": <bool>, "stems6": <bool>},
+// cached for five
 // minutes. It replaces the UI's old "is feedback on?" probe, which asked for a
 // job that cannot exist (GET /api/feedback/jobs/feedback-probe) and read the
 // 404, so every tab showed one failed request in its console and in any audit.
 //
 // It reports only switches that already change what any visitor sees: whether
 // /api/reviews/* (REVIEWS_ENABLED) and /api/feedback/* (FEEDBACK_ENABLED) are
-// mounted. No auth, no session, no personal data: the same answer for
-// everyone, never quota-charged and outside every route bucket (the global
-// per-IP guard still applies).
+// mounted, (MM201) whether a six-stem split is accepted
+// (AI_DEMUCS_6S_ENABLED), so the vocal remover shows "6" only when /upload
+// would run it, and (MM200, "speakers") whether transcription accepts
+// speaker labels (TRANSCRIBE_SPEAKERS_ENABLED), so the option shows only
+// when /upload would run it. No auth, no session, no personal data: the same
+// answer for everyone, never quota-charged and outside every route bucket
+// (the global per-IP guard still applies).
 
 const featuresCacheControl = "public, max-age=300"
 
@@ -25,6 +30,11 @@ const featuresCacheControl = "public, max-age=300"
 type Features struct {
 	Reviews  bool `json:"reviews"`
 	Feedback bool `json:"feedback"`
+	// Stems6 is AI_DEMUCS_6S_ENABLED (MM201): split_stems accepts stems: 6.
+	Stems6 bool `json:"stems6"`
+	// Speakers is TRANSCRIBE_SPEAKERS_ENABLED (MM200): transcription accepts
+	// speakers: true.
+	Speakers bool `json:"speakers"`
 }
 
 // FeaturesHandler serves GET /api/features. The switches are read once, at

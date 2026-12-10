@@ -143,6 +143,12 @@ type Limits struct {
 	// required, -1 unlimited). The guide is free and never counted.
 	AssistantTurns int `json:"assistantTurns"`
 
+	// ConnectorCallsPerDay (MM208) is the daily allowance of AI app connector
+	// tool calls, metric connector_calls (TIER_<T>_CONNECTOR_CALLS_PER_DAY;
+	// anonymous always 0 = sign-in required, -1 unlimited). An AI app's edits
+	// never spend Medi's turns.
+	ConnectorCallsPerDay int `json:"connectorCallsPerDay"`
+
 	// Voices (MM77, design VOICES.md §4.3). Generations draw from AIOpsPerDay
 	// and the shifter from OpsPerDay; these only cap size and saved voices.
 	// VoicesSaved is the saved-voice cap (-1 unlimited; anonymous 0).
@@ -374,6 +380,18 @@ func New(cfg *config.Config) *Registry {
 		r.limits[t] = l
 	}
 
+	// AI app connector (MM208): tool calls per day. Anonymous is always 0.
+	for t, n := range map[Tier]int{
+		TierAnonymous: 0,
+		TierFree:      cfg.Connector.TierFreeCalls,
+		TierPremium:   cfg.Connector.TierPremiumCalls,
+		TierPro:       cfg.Connector.TierProCalls,
+	} {
+		l := r.limits[t]
+		l.ConnectorCallsPerDay = n
+		r.limits[t] = l
+	}
+
 	// Voices (MM77): one block for all four public rows. Anonymous can never
 	// save a voice (no owner for the consent record), whatever the env says.
 	vt := cfg.VoicesTiers
@@ -414,6 +432,8 @@ func New(cfg *config.Config) *Registry {
 	operator.CaptionLooksSaved = Unlimited
 	// Medi (MM104): the operator is never counted.
 	operator.AssistantTurns = Unlimited
+	// AI app connector (MM208): the operator is never counted.
+	operator.ConnectorCallsPerDay = Unlimited
 	operator.VectorMaxDurationMs = 0
 	operator.VectorVideo = VectorVideo{
 		MaxHeight: DeploymentMaxOutputHeight, MaxFps: DeploymentMaxVectorFps, MaxSeconds: cfg.MaxVideoDurationSeconds,

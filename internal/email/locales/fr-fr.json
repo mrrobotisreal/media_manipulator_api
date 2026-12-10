@@ -12,6 +12,17 @@
       "reason": "Vous recevez cet e-mail parce que vous avez activé les e-mails de tâches IA dans vos paramètres.",
       "subject": "Votre tâche IA est terminée"
     },
+    "appWaitlistConfirm": {
+      "cta": "Confirmer mon adresse",
+      "ignore": "Vous n’avez rien demandé ? Ignorez cet e-mail : une adresse que personne ne confirme est supprimée sous 7 jours.",
+      "intro": "Vous nous avez demandé de vous prévenir quand l’application Media Manipulator sortira pour {{platforms}}. Merci de confirmer qu’il s’agit bien de votre adresse e-mail :",
+      "platformAndroid": "Android",
+      "platformBoth": "Android et iPhone",
+      "platformIos": "iPhone",
+      "promise": "Nous vous enverrons un seul e-mail quand l’application sera disponible pour chaque téléphone choisi, puis nous supprimerons votre adresse. Pas de newsletter, rien d’autre.",
+      "subject": "Confirmez votre adresse e-mail pour l’application Media Manipulator",
+      "unsubscribe": "Retirer mon adresse de la liste"
+    },
     "common": {
       "brand": "Media Manipulator",
       "greeting": "Bonjour {{name}},",

@@ -83,12 +83,18 @@ var profiles = []Profile{
 	{Key: "ollama", Wave: 2, Family: FamilyOllama, MinGPUMemGiB: 24, Candidates: candAudio, RootGiB: 150, ScratchGiB: 20, SeedHoldSeconds: 90, RemoteTimeout: 1800},
 	{Key: "voices-", Prefix: true, Wave: 3, Family: FamilyVoices, MinGPUMemGiB: 16, Candidates: candAudio, RootGiB: 120, ScratchGiB: 20, SeedHoldSeconds: 60, RemoteTimeout: 1800},
 
+	// MM201 decision 8: a six-stem split runs htdemucs_6s, whose weights
+	// (5c90dfd2-34c22ccb.th) are not in the audio image's path list. It never
+	// rents a machine until manifest/families/audio.paths copies that file;
+	// TestProfiles_SixStemDemucsFollowsTheAudioImage flips this with the list.
+	never("demucs[6s]", "the six-source model's weights (5c90dfd2-34c22ccb.th) are not in the audio image"),
 	never("face_privacy", "the script is CPU OpenCV; the GPU slot is nominal (recommend dropping it)"),
 	never("face_privacy[detect]", "interactive face detection; editor latency"),
 	never("rembg[photo]", "Aperture interactive subject mask; editor latency"),
 	never("lama[photo]", "Aperture interactive heal; editor latency"),
 	never("whisper-ct2[analysis]", "background analysis queue; never burst"),
 	never("whisper-ct2[summary]", "video-summary step runs inside the summary pipeline; not in wave 1"),
+	never("whisper-ct2[speakers]", "transcription with speaker labels (MM200): the audio image has no pyannote.audio or speaker model"),
 	never("document-scan-preclean", "document-scan secondary stage on a local card; not in wave 1"),
 	never("document-scan-", "document-scan secondary stages run on a local card; only their ollama[...] primaries burst (wave 2)"),
 }

@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -221,6 +223,18 @@ func (h *ConversionHandler) UploadFile(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 		return
 	}
+	// MM201: an unknown stem count, or six while the switch is off, is refused
+	// here, before any allowance is spent, byte saved or GPU asked for.
+	if msg := invalidStemCount(options, h.cfg); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
+	// MM200: speaker labels while the switch is off, or a speaker count
+	// outside automatic/2-8, is refused before any allowance is spent.
+	if msg := invalidTranscribeSpeakers(options, h.cfg); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
 
 	// MM18: refuse an explicit over-cap output height before anything is saved.
 	if refuseOutputHeight(c, requestedOutputHeight(options)) {
@@ -284,10 +298,17 @@ func (h *ConversionHandler) UploadFile(c *gin.Context) {
 	h.writeOriginalMetadata(ctx, job.ID, uploadPath, fileType, fileHeader.Filename, mimeType, jobOutputDir)
 
 	// Duration and resolution caps.
-	if rejection := rejectOverLimit(ctx, c, h.cfg, fileType, uploadPath); rejection != nil {
+	report := probeUpload(ctx, h.cfg, fileType, uploadPath)
+	if rejection := overLimit(c, h.cfg, report); rejection != nil {
 		_ = h.jobManager.UpdateJobError(job.ID, rejection.UserMessage)
 		_ = os.RemoveAll(jobUploadDir)
 		c.JSON(rejection.HTTPStatus, gin.H{"error": rejection.UserMessage, "reason": rejection.Reason})
+		return
+	}
+	// MM185: a compress-to-a-target-size job is checked before encoding.
+	if msg := refuseTarget(c, fileType, options, report); msg != "" {
+		_ = h.jobManager.UpdateJobError(job.ID, msg)
+		_ = os.RemoveAll(jobUploadDir)
 		return
 	}
 
@@ -642,9 +663,7 @@ func (h *ConversionHandler) processTranscription(job *models.ConversionJob, inpu
 		_ = h.jobManager.UpdateJobError(job.ID, "Transcription only supports video or audio files")
 		return
 	}
-	format, _ := job.Options["format"].(string)
-	language, _ := job.Options["language"].(string)
-	opts := services.TranscribeOptions{Format: format, Language: language}
+	opts := transcribeOptionsFromJob(job.Options)
 	outputPath := h.outputPath(job, outputDir)
 
 	ctx, cancel := context.WithTimeout(context.Background(), h.cfg.CommandTimeout)
@@ -918,6 +937,81 @@ func aiImageExtension(job *models.ConversionJob) string {
 	return ""
 }
 
+// transcribeOptionsFromJob reads a transcription job's options (format,
+// language and, MM200, speakers, speakerCount and wordTimings). The service
+// runs the speaker pass only while TRANSCRIBE_SPEAKERS_ENABLED is on.
+func transcribeOptionsFromJob(options map[string]interface{}) services.TranscribeOptions {
+	format, _ := options["format"].(string)
+	language, _ := options["language"].(string)
+	speakers, _ := options["speakers"].(bool)
+	words, _ := options["wordTimings"].(bool)
+	count, _ := speakerCountOption(options["speakerCount"])
+	return services.TranscribeOptions{Format: format, Language: language, Speakers: speakers, SpeakerCount: count, WordTimestamps: words}
+}
+
+// speakerCountOption reads "Number of speakers": absent, null, 0 or "auto"
+// is automatic (0); otherwise a whole number (a JSON number, or a string
+// from a hand-typed link). ok is false for anything else.
+func speakerCountOption(raw interface{}) (int, bool) {
+	switch v := raw.(type) {
+	case nil:
+		return 0, true
+	case float64:
+		if v != math.Trunc(v) {
+			return 0, false
+		}
+		return int(v), true
+	case string:
+		t := strings.TrimSpace(strings.ToLower(v))
+		if t == "" || t == "auto" {
+			return 0, true
+		}
+		n, err := strconv.Atoi(t)
+		return n, err == nil
+	}
+	return 0, false
+}
+
+// invalidTranscribeSpeakers is the 400 message for a transcription asking for
+// speaker labels while TRANSCRIBE_SPEAKERS_ENABLED is off, or with a speaker
+// count other than automatic or 2 to 8 (MM200); "" when the job can run.
+// A "speakers" or "wordTimings" value that is not a boolean is refused too,
+// so a typo cannot silently run a different job from the one asked for.
+func invalidTranscribeSpeakers(options map[string]interface{}, cfg *config.Config) string {
+	if !strings.EqualFold(strings.TrimSpace(stringOption(options, "mode")), "transcribe") {
+		return ""
+	}
+	if raw, ok := options["wordTimings"]; ok && raw != nil {
+		if _, isBool := raw.(bool); !isBool {
+			return "wordTimings must be true or false"
+		}
+	}
+	raw, present := options["speakers"]
+	if !present || raw == nil {
+		return ""
+	}
+	on, isBool := raw.(bool)
+	if !isBool {
+		return "speakers must be true or false"
+	}
+	if !on {
+		return ""
+	}
+	if cfg == nil || !cfg.TranscribeSpeakersEnabled {
+		return "speaker labels are not available yet"
+	}
+	n, ok := speakerCountOption(options["speakerCount"])
+	if !ok || !services.ValidTranscribeSpeakerCount(n) {
+		return fmt.Sprintf("speakerCount must be auto or %d to %d", services.MinTranscribeSpeakers, services.MaxTranscribeSpeakers)
+	}
+	return ""
+}
+
+func stringOption(options map[string]interface{}, key string) string {
+	v, _ := options[key].(string)
+	return v
+}
+
 // invalidCutoutFill is the 400 message for a remove_background upload whose
 // `ai.backgroundFill` is not white or black (MM218), refused before any
 // allowance is spent or byte is saved; "" when the options are fine.
@@ -968,6 +1062,10 @@ func aiAudioExtension(job *models.ConversionJob) string {
 	if !enabled {
 		return ""
 	}
+	// MM201: a stem split is a ZIP; each stem inside it has the format below.
+	if op == services.AIAudioOpSplitStems {
+		return ".zip"
+	}
 	if services.IsStemOperation(op) {
 		format, _ := job.Options["format"].(string)
 		if !services.IsAutoFormat(format) {
@@ -976,6 +1074,30 @@ func aiAudioExtension(job *models.ConversionJob) string {
 		return "." + services.ResolveStemFormat(job.OriginalFile.Name, job.OriginalFile.Type, "")
 	}
 	return ""
+}
+
+// invalidStemCount is the 400 message for a split_stems upload whose
+// `ai.stems` is not 2, 4 or 6, or is 6 while AI_DEMUCS_6S_ENABLED is off
+// (MM201); "" for every other job and for a count that can run.
+func invalidStemCount(options map[string]interface{}, cfg *config.Config) string {
+	op, enabled := aiOperation(&models.ConversionJob{Options: options})
+	if !enabled || op != services.AIAudioOpSplitStems {
+		return ""
+	}
+	ai, _ := options["ai"].(map[string]interface{})
+	msg := services.StemCountError(ai["stems"], cfg != nil && cfg.Demucs6SEnabled)
+	if msg == "" {
+		// Normalise "4" (a hand-typed link) to the number the converter reads.
+		stems, _, _ := services.ParseStemCount(ai["stems"])
+		ai["stems"] = stems
+	}
+	return msg
+}
+
+// isStemSplitJob reports whether a job is an MM201 stem split.
+func isStemSplitJob(job *models.ConversionJob) bool {
+	op, enabled := aiOperation(job)
+	return enabled && op == services.AIAudioOpSplitStems
 }
 
 // resolveStemFormatOption (MM81) turns a stem job's empty or "auto" format into
@@ -1130,6 +1252,10 @@ func (h *ConversionHandler) getOutputFilename(job *models.ConversionJob) string 
 	}
 	if isVoiceJob(job) {
 		return fmt.Sprintf("%s_voice.mp3", name)
+	}
+	// MM201: the stems ZIP is <name>_stems.zip.
+	if isStemSplitJob(job) {
+		return fmt.Sprintf("%s_stems.zip", name)
 	}
 	if models.GetFileType(job.OriginalFile.Type) == models.FileTypeDocument {
 		ext := h.getOutputExtension(job)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -50,10 +51,10 @@ func TestFeaturesRouteReportsBothSwitchStates(t *testing.T) {
 		reviews, feedback bool
 		want              string
 	}{
-		{false, false, `{"reviews":false,"feedback":false}`},
-		{false, true, `{"reviews":false,"feedback":true}`},
-		{true, false, `{"reviews":true,"feedback":false}`},
-		{true, true, `{"reviews":true,"feedback":true}`},
+		{false, false, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false}`},
+		{false, true, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false}`},
+		{true, false, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false}`},
+		{true, true, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false}`},
 	}
 	for _, tc := range cases {
 		cfg := config.Load()
@@ -100,7 +101,7 @@ func TestFeaturesRouteNeedsNoAuth(t *testing.T) {
 		"signed in":     {"Authorization": "Bearer good"},
 	} {
 		w := getFeatures(r, h)
-		if w.Code != http.StatusOK || w.Body.String() != `{"reviews":false,"feedback":true}` {
+		if w.Code != http.StatusOK || w.Body.String() != `{"reviews":false,"feedback":true,"stems6":false,"speakers":false}` {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 		if w.Header().Get("Set-Cookie") != "" {
@@ -133,7 +134,27 @@ func TestPublicFeaturesNilHandlersAreOff(t *testing.T) {
 	prevH, prevF := reviewHandler, feedbackHandler
 	t.Cleanup(func() { reviewHandler, feedbackHandler = prevH, prevF })
 	reviewHandler, feedbackHandler = nil, nil
-	if f := publicFeatures(); f.Reviews || f.Feedback {
+	if f := publicFeatures(nil); f.Reviews || f.Feedback || f.Stems6 || f.Speakers {
 		t.Fatalf("nil handlers = %+v", f)
+	}
+}
+
+// MM200: "speakers" reports TRANSCRIBE_SPEAKERS_ENABLED, the same value
+// /upload checks before it accepts speaker labels.
+func TestFeaturesRouteReportsSpeakers(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		cfg := config.Load()
+		cfg.TranscribeSpeakersEnabled = on
+		w := getFeatures(featuresRouter(t, cfg, nil), nil)
+		var got map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("speakers=%v: %d %s (%v)", on, w.Code, w.Body.String(), err)
+		}
+		if got["speakers"] != on {
+			t.Errorf("speakers=%v: body %s", on, w.Body.String())
+		}
+	}
+	if f := publicFeatures(&config.Config{TranscribeSpeakersEnabled: true}); !f.Speakers {
+		t.Error("publicFeatures must report the switch")
 	}
 }
