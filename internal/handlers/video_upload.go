@@ -44,8 +44,10 @@ func (h *ConversionHandler) PresignVideoUpload(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "fileSizeBytes must be greater than 0"})
 		return
 	}
-	if req.FileSizeBytes > h.cfg.MaxVideoUpload {
-		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "Video exceeds maximum upload size"})
+	// MM185: the plan's file-size cap applies here as on /api/upload (tighter
+	// of the plan and the deployment ceiling), refused before any byte moves.
+	if limit := videoUploadBytes(c, h.cfg); limit > 0 && req.FileSizeBytes > limit {
+		c.JSON(http.StatusRequestEntityTooLarge, videoTooLargeBody(c, h.cfg, limit))
 		return
 	}
 
@@ -127,8 +129,10 @@ func (h *ConversionHandler) CompleteVideoUpload(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Uploaded video is empty"})
 		return
 	}
-	if objectSize > h.cfg.MaxVideoUpload {
-		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "Video exceeds maximum upload size"})
+	// MM185: the stored object is what counts (the presign size is the
+	// browser's word); same plan cap as the presign check above.
+	if limit := videoUploadBytes(c, h.cfg); limit > 0 && objectSize > limit {
+		c.JSON(http.StatusRequestEntityTooLarge, videoTooLargeBody(c, h.cfg, limit))
 		return
 	}
 	if req.FileSizeBytes > 0 && req.FileSizeBytes != objectSize {
@@ -154,6 +158,16 @@ func (h *ConversionHandler) CompleteVideoUpload(c *gin.Context) {
 	if fileType != models.FileTypeVideo {
 		discardStaged(incomingPath)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Uploaded object is not a supported video"})
+		return
+	}
+
+	// MM185: probe here too, as the multipart route always has. The plan's
+	// length cap (and the deployment's resolution caps) apply on this route
+	// exactly as on /api/upload, and the video's length is known before any
+	// encoding starts. Refused before the job exists: the 4xx refunds the unit.
+	if rejection := overLimit(c, h.cfg, probeUpload(ctx, h.cfg, fileType, incomingPath)); rejection != nil {
+		discardStaged(incomingPath)
+		c.JSON(rejection.HTTPStatus, gin.H{"error": rejection.UserMessage, "reason": rejection.Reason})
 		return
 	}
 

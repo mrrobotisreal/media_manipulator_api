@@ -52,16 +52,54 @@ func tierValidationLimits(c *gin.Context) *validation.Limits {
 	return &validation.Limits{MaxVideoSeconds: res.Limits.MaxVideoSeconds}
 }
 
-// rejectOverLimit checks a freshly-stored upload against the duration and
-// resolution caps with one ffprobe run. Returns nil when the upload is
-// acceptable, and also when the probe fails or cannot be read, because a failed
-// probe is not evidence of an oversized file and must not block a conversion.
-func rejectOverLimit(ctx context.Context, c *gin.Context, cfg *config.Config, fileType models.FileType, path string) *validation.Rejection {
-	if fileType != models.FileTypeVideo && fileType != models.FileTypeAudio {
+// videoUploadBytes is the byte cap for a presigned video upload
+// (/api/video-upload/*): the tighter of the deployment's
+// MAX_VIDEO_UPLOAD_SIZE_BYTES and the caller's plan cap. The same tighter-wins
+// rule maxUploadBytes gives the multipart route (MM185: the presigned route used
+// to apply only the deployment ceiling, so a plan's file-size cap could be
+// passed by uploading through it).
+func videoUploadBytes(c *gin.Context, cfg *config.Config) int64 {
+	if cfg == nil {
+		return 0
+	}
+	ceiling := cfg.MaxVideoUpload
+	res, ok := middleware.ResolveTier(c)
+	if !ok || res.Limits.MaxFileBytes <= 0 {
+		return ceiling
+	}
+	if ceiling <= 0 || res.Limits.MaxFileBytes < ceiling {
+		return res.Limits.MaxFileBytes
+	}
+	return ceiling
+}
+
+// videoTooLargeBody is the 413 body for a video over its byte cap. The plan
+// message names the plan only when the plan's cap is the one that bit.
+func videoTooLargeBody(c *gin.Context, cfg *config.Config, limit int64) gin.H {
+	if res, ok := middleware.ResolveTier(c); ok && res.Limits.MaxFileBytes > 0 && res.Limits.MaxFileBytes == limit && (cfg == nil || limit < cfg.MaxVideoUpload) {
+		return gin.H{"error": "Video is larger than your plan allows", "reason": "plan_file_size", "limitBytes": limit}
+	}
+	return gin.H{"error": "Video exceeds maximum upload size", "reason": "file_size", "limitBytes": limit}
+}
+
+// probeUpload runs ffprobe once over a stored audio or video upload. nil for
+// any other file, and when the probe fails or cannot be read: a failed probe
+// is not evidence of an oversized file and must not block a conversion.
+func probeUpload(ctx context.Context, cfg *config.Config, fileType models.FileType, path string) *validation.ProbeReport {
+	if cfg == nil || (fileType != models.FileTypeVideo && fileType != models.FileTypeAudio) {
 		return nil
 	}
 	report, err := validation.Probe(ctx, "ffprobe", path, cfg.CommandTimeout)
-	if err != nil || report == nil {
+	if err != nil {
+		return nil
+	}
+	return report
+}
+
+// overLimit checks a probe report against the duration and resolution caps
+// (plan and deployment, tighter wins). nil report = nothing to check.
+func overLimit(c *gin.Context, cfg *config.Config, report *validation.ProbeReport) *validation.Rejection {
+	if report == nil {
 		return nil
 	}
 	var rejection *validation.Rejection
@@ -69,6 +107,14 @@ func rejectOverLimit(ctx context.Context, c *gin.Context, cfg *config.Config, fi
 		return rejection
 	}
 	return nil
+}
+
+// rejectOverLimit checks a freshly-stored upload against the duration and
+// resolution caps with one ffprobe run. Returns nil when the upload is
+// acceptable, and also when the probe fails or cannot be read, because a failed
+// probe is not evidence of an oversized file and must not block a conversion.
+func rejectOverLimit(ctx context.Context, c *gin.Context, cfg *config.Config, fileType models.FileType, path string) *validation.Rejection {
+	return overLimit(c, cfg, probeUpload(ctx, cfg, fileType, path))
 }
 
 // gpuPriorityFor is the scheduler priority this caller's jobs run at. Premium
