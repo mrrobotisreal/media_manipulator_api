@@ -604,6 +604,16 @@ const (
 	StudioDeriveReverseProxy = "reverse_proxy"
 )
 
+// StudioDeriveOperations is every operation POST /api/studio/assets/:id/derive
+// accepts (reverse_proxy has its own route). The handler validates against it,
+// and the test of services.StudioDeriveDemucsMode walks it, so an operation
+// cannot be added here without saying which AI step runs it (MM191).
+var StudioDeriveOperations = []string{
+	StudioDeriveVoiceClean,
+	StudioDeriveSplitVocals,
+	StudioDeriveSplitInstrumental,
+}
+
 // Export formats (part 20). h264/hevc render an MP4; mp3/wav are audio-only.
 const (
 	StudioExportFormatH264 = "h264"
