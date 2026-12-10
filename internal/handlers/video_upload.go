@@ -102,6 +102,13 @@ func (h *ConversionHandler) CompleteVideoUpload(c *gin.Context) {
 		return
 	}
 
+	// MM200: speaker labels while the switch is off (or a bad speaker count)
+	// is refused before the allowance is spent or S3 is touched.
+	if msg := invalidTranscribeSpeakers(req.Options, h.cfg); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
+
 	// MM18: refuse an explicit over-cap output height before touching S3.
 	if refuseOutputHeight(c, requestedOutputHeight(req.Options)) {
 		return
