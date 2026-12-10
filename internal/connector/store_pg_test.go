@@ -35,7 +35,9 @@ func TestPGStoreRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM mm_users WHERE id = ANY($1::uuid[])`, []string{user, other}) })
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM mm_users WHERE id = ANY($1::uuid[])`, []string{user, other})
+	})
 
 	// Sessions: hash-keyed, expired ones invisible, deletable.
 	sh := HashSecret("session-" + user)
