@@ -17,11 +17,12 @@ import (
 // /api/reviews/* (REVIEWS_ENABLED) and /api/feedback/* (FEEDBACK_ENABLED) are
 // mounted, (MM201) whether a six-stem split is accepted
 // (AI_DEMUCS_6S_ENABLED), so the vocal remover shows "6" only when /upload
-// would run it, and (MM200, "speakers") whether transcription accepts
-// speaker labels (TRANSCRIBE_SPEAKERS_ENABLED), so the option shows only
-// when /upload would run it. No auth, no session, no personal data: the same
-// answer for everyone, never quota-charged and outside every route bucket
-// (the global per-IP guard still applies).
+// would run it, (MM200, "speakers") whether transcription accepts speaker
+// labels (TRANSCRIBE_SPEAKERS_ENABLED), so the option shows only when /upload
+// would run it, and (MM209) whether the AI app connector is open to everyone.
+// No auth, no session, no personal data: the same answer for everyone, never
+// quota-charged and outside every route bucket (the global per-IP guard still
+// applies).
 
 const featuresCacheControl = "public, max-age=300"
 
@@ -35,6 +36,10 @@ type Features struct {
 	// Speakers is TRANSCRIBE_SPEAKERS_ENABLED (MM200): transcription accepts
 	// speakers: true.
 	Speakers bool `json:"speakers"`
+	// Connector is MCP_ENABLED and MCP_PUBLIC (MM209): any signed-in account
+	// can connect an AI app, so the pricing page shows its daily row and
+	// Darkroom its "Connect an AI app" panel. False while operators only.
+	Connector bool `json:"connector"`
 }
 
 // FeaturesHandler serves GET /api/features. The switches are read once, at

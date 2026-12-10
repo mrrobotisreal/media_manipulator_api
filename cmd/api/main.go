@@ -580,6 +580,9 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 		"X-Requested-With",
 		"X-MM-Visitor-ID",
 		"X-MM-Session-ID",
+		// MM209: the Darkroom tab's connector link names its open project
+		// (list_projects) in a header, never in the logged query string.
+		"X-MM-Project-Name",
 		// If-Match carries the expected revision on a Motion project save
 		// (PUT /api/vector/projects/:id); Studio sends it in the body instead.
 		"If-Match",

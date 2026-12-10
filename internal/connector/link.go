@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -45,7 +46,32 @@ func (s *Server) Status(c *gin.Context) {
 			connected++
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"enabled": true, "connectedApps": connected, "links": s.reg.Links(u.ID)})
+	// public and address (MM209 decision 7): Darkroom's "Connect an AI app"
+	// panel shows only when the connector is open to everyone, with the
+	// address to paste into the AI app.
+	c.JSON(http.StatusOK, gin.H{"enabled": true, "public": s.cfg.Public, "address": s.resource, "connectedApps": connected, "links": s.reg.Links(u.ID)})
+}
+
+// stopBody is POST /api/connector/stop.
+type stopBody struct {
+	LinkID string `json:"linkId"`
+}
+
+// Stop handles POST /api/connector/stop: the user pressed Stop on the AI app
+// banner of the tab holding linkId. The link ends at once (MM209 decision 3).
+func (s *Server) Stop(c *gin.Context) {
+	u := userOf(c)
+	var b stopBody
+	if err := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 4<<10)).Decode(&b); err != nil || b.LinkID == "" || len(b.LinkID) > 64 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_body", "message": "linkId is required"})
+		return
+	}
+	if !s.reg.Stop(u.ID, b.LinkID) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "unknown_link"})
+		return
+	}
+	s.log.Info("connector: the user stopped AI apps on a tab")
+	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
 // linkedEvent opens the tab's link; replacedEvent ends it when a newer tab
@@ -57,7 +83,20 @@ type linkedEvent struct {
 }
 
 type replacedEvent struct {
-	Type string `json:"type"` // "replaced"
+	Type string `json:"type"` // "replaced" | "stopped"
+}
+
+const (
+	// projectNameHeader carries the open project's name (URI-encoded).
+	projectNameHeader = "X-MM-Project-Name"
+	maxProjectName    = 120
+)
+
+func projectName(h string) string {
+	if v, err := url.PathUnescape(h); err == nil {
+		return v
+	}
+	return h
 }
 
 func writeData(w gin.ResponseWriter, ev any) error {
@@ -85,7 +124,10 @@ func (s *Server) Link(c *gin.Context) {
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": "too_many_links", "message": fmt.Sprintf("at most %d Darkroom tabs can be linked at once", maxLinksPerUser)})
 		return
 	}
-	l := s.reg.LinkTab(u.ID, projectID)
+	// The project's name for list_projects travels in a header, never in the
+	// query string (the request log keeps paths and queries).
+	name := cleanText(projectName(c.GetHeader(projectNameHeader)), maxProjectName)
+	l := s.reg.LinkTab(u.ID, projectID, name)
 	defer s.reg.Unlink(l)
 
 	c.Header("Content-Type", "text/event-stream")
@@ -103,7 +145,10 @@ func (s *Server) Link(c *gin.Context) {
 		case <-ctx.Done():
 			return
 		case <-l.Gone():
-			if l.Replaced() {
+			switch {
+			case l.Stopped():
+				_ = writeData(c.Writer, replacedEvent{Type: "stopped"})
+			case l.Replaced():
 				_ = writeData(c.Writer, replacedEvent{Type: "replaced"})
 			}
 			return

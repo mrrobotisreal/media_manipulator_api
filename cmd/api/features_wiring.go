@@ -19,5 +19,7 @@ func publicFeatures(cfg *config.Config) handlers.Features {
 		Feedback: feedbackHandler.Enabled(),
 		Stems6:   cfg != nil && cfg.Demucs6SEnabled,
 		Speakers: cfg != nil && cfg.TranscribeSpeakersEnabled,
+		// MM209: open to everyone only when the connector actually mounted.
+		Connector: cfg != nil && cfg.Connector.Public && connectorServer != nil,
 	}
 }
