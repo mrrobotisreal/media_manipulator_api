@@ -878,7 +878,7 @@
    "text overlay video",
    "export mp4"
   ],
-  "tokens": 1780
+  "tokens": 2064
  },
  "pages/tutorials/image/getting-started": {
   "title": "Getting Started with Image Conversion",
@@ -1708,17 +1708,19 @@
   "tokens": 353
  },
  "recipes/studio/tighten-pauses": {
-  "title": "Tighten pauses with markers",
+  "title": "Tighten the pauses",
   "kind": "recipe",
   "keywords": [
-   "Tighten pauses with markers",
+   "Tighten the pauses",
+   "tighten the pauses",
    "remove the pauses",
    "tighten the edit",
    "cut out silences",
+   "remove dead air",
    "make it faster paced",
    "jump cuts"
   ],
-  "tokens": 423
+  "tokens": 591
  },
  "recipes/studio/title-card": {
   "title": "Opening title card",
@@ -2667,7 +2669,7 @@
    "export mp4",
    "online video timeline"
   ],
-  "tokens": 3066
+  "tokens": 3191
  },
  "tools/convert-audio-to-flac": {
   "title": "Convert Audio to FLAC",
