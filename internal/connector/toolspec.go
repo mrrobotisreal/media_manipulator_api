@@ -272,4 +272,3 @@ func defaultSummary(spec toolSpec, n int) string {
 	}
 	return fmt.Sprintf("%s (%d)", spec.Title, n)
 }
-

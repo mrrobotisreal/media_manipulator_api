@@ -113,7 +113,7 @@ type Server struct {
 	// toolDefs is tools/list (MM209), editSpecs the generated edit tools by name.
 	toolDefs  []*mcp.Tool
 	editSpecs map[string]toolSpec
-	now      func() time.Time
+	now       func() time.Time
 }
 
 // New builds the connector. It fails only on a configuration the library

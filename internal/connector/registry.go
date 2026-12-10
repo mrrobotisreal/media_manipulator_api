@@ -18,7 +18,7 @@ const MaxOpsPerCall = 24
 // Errors a tool call can end with. Their text goes to the AI app as the tool's
 // error result, so each one says what the user should do.
 var (
-	ErrNoTab       = errors.New("Open the project in Darkroom first")
+	ErrNoTab = errors.New("Open the project in Darkroom first")
 	// ErrStopped: the user pressed Stop on the AI app banner (MM209 decision 3).
 	ErrStopped     = errors.New("The user pressed Stop in Darkroom, which ended AI app access to that tab. Ask the user to let AI apps work on the project again (the button in Darkroom's AI app banner)")
 	ErrRateLimited = errors.New("Too many calls from this app in the last minute; wait a minute and try again")
@@ -98,9 +98,9 @@ type pendingCall struct {
 // not shared with another API process: MM209 moves the link to Redis pub/sub
 // (design DARKROOM_AGENT_MCP.md §5); until then run one API process.
 type Registry struct {
-	mu      sync.Mutex
-	links   map[string]map[string]*Link // owner uid → project id → link
-	calls   map[string]*pendingCall     // call id → waiting call
+	mu    sync.Mutex
+	links map[string]map[string]*Link // owner uid → project id → link
+	calls map[string]*pendingCall     // call id → waiting call
 	// stopped: owners whose last ended link was stopped by the user (MM209),
 	// so a call then says why rather than "open the project". Cleared when the
 	// user links a tab again.
