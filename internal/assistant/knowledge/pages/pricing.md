@@ -16,7 +16,7 @@ Every plan runs the same tools on the same hardware. What changes is how much yo
 - No account: Open a tool and go. Nothing to sign up for, nothing stored beyond the day.
 - Free account: Six times the daily volume, saved history, and Darkroom projects that survive a refresh.
 - Premium: 4K output, long files, priority on the GPU queue, and no ads.
-- Pro: Everything in Premium, much higher daily limits for operations, AI jobs and exports, and the largest Motion allowance.
+- Pro: Everything in Premium, much higher daily limits for everyday jobs, AI jobs and exports, and the largest Motion allowance.
 Rows compared on the page: Everyday jobs per day; AI jobs per day; Maximum file size; Maximum video length; Maximum output resolution; Saved Studio projects; GPU queue; Ads; Darkroom exports per day; Motion exports per day; Saved Motion projects; Saved Aperture projects; Largest Aperture export; Aperture photos per batch; Saved Aperture presets; Medi site guide; Medi copilot edits per day; Darkroom export formats; Darkroom animated captions; Per-word caption timing; Saved caption looks.
 ### FAQ
 Q: What counts toward my daily allowance?
