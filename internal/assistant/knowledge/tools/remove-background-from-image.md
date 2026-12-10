@@ -9,14 +9,14 @@
 
 ## Summary
 
-Automatically erase the background from any photo and download a clean, transparent PNG cutout. (Image tools)
+Automatically erase the background from any photo and download a clean cutout: transparent PNG or WebP, or JPG on white or black. (Image tools)
 
 ## Details
 
-This page opens the image converter with the AI operation locked to Remove Background and the output locked to PNG. When you convert, the server hands your file to rembg, an open-source segmentation tool, running on a GPU we own: by default it loads the BiRefNet General model, predicts which pixels belong to the subject, and writes a PNG whose alpha channel is transparent everywhere else. Six other models are selectable in the form (a lighter BiRefNet, a portrait variant, ISNet, and three U2Net builds) for cases where the general model misjudges hair, glass or a person against a busy backdrop.
+This page opens the image converter with the AI operation locked to Remove Background and the output set to PNG, WebP or JPG. When you convert, the server hands your file to rembg, an open-source segmentation tool, running on a GPU we own: by default it loads the BiRefNet General model, predicts which pixels belong to the subject, and writes a PNG whose alpha channel is transparent everywhere else. Six other models are selectable in the form (a lighter BiRefNet, a portrait variant, ISNet, and three U2Net builds) for cases where the general model misjudges hair, glass or a person against a busy backdrop.
 ### What it does
 - Runs rembg with the model you pick (BiRefNet General unless you change it) and returns the subject on a transparent background.
-- Always writes PNG, because transparency needs an alpha channel and the API forces the .png extension for this operation.
+- Saves PNG (the default) or WebP with transparency, or JPG on white or black, as JPG has no alpha channel.
 - Keeps the full pixel dimensions of your upload; the cutout is not resized or cropped.
 - Executes on our own GPU through ONNX Runtime with CUDA; no image is sent to an outside AI service.
 - Counts as one everyday job, the same unit as a plain format conversion, not an AI job.
@@ -24,19 +24,19 @@ This page opens the image converter with the AI operation locked to Remove Backg
 1. Upload a JPG, PNG or WebP: A single clear subject gives the cleanest mask.
 2. Choose a model, or keep the default: BiRefNet General is preselected; the portrait and human-segmentation models exist for people.
 3. rembg segments on the GPU: rembg i -m <model> input output.png runs with the CUDA ONNX Runtime environment sourced.
-4. Download the transparent PNG: The result is converted.png in the job output folder.
+4. Download the cutout: The result is converted.png, .webp or .jpg in the job output folder.
 ### Supported formats
 - Input: jpg, jpeg, png, webp
-- Output: png
-- Output is always a transparent PNG. Background removal runs on our local GPU server, not a third-party API.
+- Output: png, webp, jpg
+- PNG and WebP keep the transparency; JPG goes on white or black. Background removal runs on our local GPU server, not a third-party API.
 ### Technical details
 - The call is RemoveBackground in ai_tools.go: a bash shell sources the ONNX Runtime CUDA environment script, sets U2NET_HOME to the server model directory, and runs rembg i -m <model> <input> <output>. Model weights are cached on the server, so the first job after a restart can take a little longer while they load.
 - Accepted model names are birefnet-general, birefnet-general-lite, isnet-general-use, u2net, u2netp, u2net_human_seg and birefnet-portrait; any other value is rejected before the job starts. An empty value becomes birefnet-general.
-- The AI path replaces the ImageMagick pipeline entirely, so the quality number, filters, tint, text overlay and metadata options in the form have no effect on this operation; the output is whatever rembg writes.
-- Because the normal exiftool copy step does not run for AI operations, the PNG carries no EXIF from the original. If you need the tags on the cutout, the metadata editor can add them in a second job.
-- Output size follows the subject: fully transparent regions compress to almost nothing in PNG, so a small product on a large canvas gives a small file while a full-frame subject gives a file close to a lossless PNG of the original.
+- The AI path skips the ImageMagick pipeline, so filters, tint, text overlay and metadata options have no effect. WebP and JPG get one ImageMagick step after rembg at the form's quality; JPG is flattened onto white or black (-alpha remove).
+- Because the normal exiftool copy step does not run for AI operations, the cutout carries no EXIF from the original. If you need the tags on it, the metadata editor can add them in a second job.
+- Output size follows the subject: transparent regions cost almost nothing in PNG or WebP, so a small product on a big canvas gives a small file.
 ### When not to use it
-Skip this tool when the subject is not a single distinct thing: a crowd, a landscape, a pattern, or an interior with no obvious foreground gives the model nothing to separate and the mask will be arbitrary. It is also the wrong tool when you want a soft blur behind a subject rather than transparency, when you need the result as JPG (JPG cannot hold the alpha channel, so you would have to flatten it afterwards), and when the input is a screenshot or a line drawing, where ISNet or a manual selection in an editor works better than a photo-trained model.
+Skip this tool when the subject is not a single distinct thing: a crowd, a landscape, a pattern, or an interior with no obvious foreground gives the model nothing to separate and the mask will be arbitrary. It is also the wrong tool when you want a soft blur behind a subject rather than transparency, when the new background must be another colour or a picture (composite the PNG in an editor), and when the input is a screenshot or a line drawing, where ISNet or a manual selection in an editor works better than a photo-trained model.
 ### Use cases
 - E-commerce products: Isolate the item and place it on white or any brand colour.
 - Headshots and team pages: Use the portrait model to cut people cleanly from office backgrounds.
@@ -47,16 +47,16 @@ Q: Is background removal free?
 A: Yes, within the daily allowance. Daily limits and file caps depend on the plan; quote them only from the live plan block. Premium and Pro get 300 and 700. The current figures are on /pricing.
 Q: Which model should I choose?
 A: Keep BiRefNet General for objects, products and most photos. Pick BiRefNet Portrait or U2Net Human Segmentation for people, and BiRefNet General Lite or U2Net Lite when you want a faster pass on a large image.
-Q: Why is the output always PNG?
-A: The API forces a .png extension for this operation because the cutout needs an alpha channel; JPG has none and would show the background as black or white. Convert to another format afterwards if you have flattened it onto a colour.
+Q: Which format should I download?
+A: PNG (the default) keeps the transparency losslessly; WebP keeps it too and is usually much smaller. JPG has none, so the background becomes the white or black you pick.
 Q: Can I get a white background instead of transparency?
-A: Not directly from this tool. Place the PNG over a white layer in any editor or in Darkroom; the transparent pixels take the colour beneath them.
+A: Yes: pick JPG and keep White (or choose Black). For another colour, place the PNG over a layer of that colour in an editor or Darkroom.
 Q: Does it work on hair, fur and glass?
 A: Often, and the portrait and BiRefNet models were trained with those edges in mind, but semi-transparent regions are the hardest case. Try a second model if the first leaves a fringe.
 Q: Is my photo sent to an outside AI company?
 A: No. rembg and its models run on our own GPU server, and the job never calls a third-party API.
 Q: Does the cutout keep my EXIF data?
-A: No. AI operations bypass the exiftool copy that the normal converter performs, so the PNG has no camera, date or GPS tags.
+A: No. AI operations bypass the exiftool copy that the normal converter performs, so the cutout has no camera, date or GPS tags, whichever format you pick.
 
 ## Search keywords
 
@@ -73,11 +73,11 @@ A: No. AI operations bypass the exiftool copy that the normal converter performs
 ## Opens
 
 - Panel: Remove the background from an image. Media kind: image; task: remove_background.
-- Output format is fixed to png.
+- Default output format: png.
 - AI image operation preselected: remove_background.
 
 ## Routing
 
-When to send a visitor here: Send visitors here when they want the background erased from a photo with a clear subject (a person, product or pet) and a transparent PNG cutout back: "remove background", "make the background transparent", "product photo cutout".
-When to send them elsewhere: To erase a smaller object while keeping the scene, use Remove Object from Photo (remove-object-from-photo). To hide faces rather than cut out a subject, use Blur Faces in Photo (blur-faces-in-photo). It returns PNG only; for a JPG, flatten it afterwards with Convert PNG to JPG (convert-png-to-jpg).
-Related tools: remove-object-from-photo (erase an object and fill the gap); convert-png-to-jpg (flatten the cutout to JPG); image-resizer (size the cutout for a listing); ai-image-upscaler (enlarge a small cutout)
+When to send a visitor here: Send visitors here when they want the background erased from a photo with a clear subject (a person, product or pet) and a cutout back (transparent PNG or WebP, or JPG on white or black): "remove background", "make the background transparent", "product photo on white", "product photo cutout".
+When to send them elsewhere: To erase a smaller object while keeping the scene, use Remove Object from Photo (remove-object-from-photo). To hide faces rather than cut out a subject, use Blur Faces in Photo (blur-faces-in-photo).
+Related tools: remove-object-from-photo (erase an object and fill the gap); convert-png-to-jpg (flatten an existing PNG); image-resizer (size the cutout for a listing); ai-image-upscaler (enlarge a small cutout)

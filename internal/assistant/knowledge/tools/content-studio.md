@@ -9,18 +9,18 @@
 
 ## Summary
 
-Edit, layer, and mix video & audio on a multi-track timeline — then export MP4. A Premiere Pro–style editor, right in your browser. (Darkroom video editor)
+Edit, layer and mix video and audio on a multi-track timeline, then export, right in your browser. (Darkroom video editor)
 
 ## Details
 
-Darkroom is a multi-track video editor that runs in a browser tab. You create a project with a canvas and a frame rate, drop video, image and audio files into a media bin, lay them out on stacked tracks, trim and split them at frame boundaries, grade and key them, add titles, transitions and captions, mix the audio with a per-track mixer, and then hand the finished timeline to our render server, where ffmpeg builds the whole edit as one filter graph and encodes it to H.264 or HEVC in MP4, or to MP3 or WAV when the project is audio only. The preview you edit against is composited live on your GPU in WebGL2; the export is checked against that preview so what you saw is what you get.
+Darkroom is a multi-track video editor that runs in a browser tab. You create a project with a canvas and a frame rate, drop video, image and audio files into a media bin, lay them out on stacked tracks, trim and split them at frame boundaries, grade and key them, add titles, transitions and captions, mix the audio with a per-track mixer, and then hand the finished timeline to our render server, where ffmpeg builds the whole edit as one filter graph and encodes it to MP4, MOV, WebM or MKV, or to MP3, WAV, Opus or FLAC when the project is audio only. The preview you edit against is composited live on your GPU in WebGL2; the export is checked against that preview so what you saw is what you get.
 ### What it does
 - Runs a frame-accurate multi-track timeline: trim, split, ripple delete, razor, slip, slide, roll and ripple edits, markers, groups, track lock, solo and hide, and detaching audio from video.
 - Composites tracks in stacking order with crop, fit, transform, a Lumetri-style colour grade (exposure, contrast, saturation, temperature, tint, vibrance), 3D LUTs, chroma key with an eyedropper, opacity and eight blend modes.
 - Animates position, scale, rotation, opacity, volume, pan and effect parameters with keyframes and five easing curves; adds fifteen transitions and title clips built from text and shape layers.
 - Mixes audio through a per-track fader, pan, three-band EQ and compressor with live meters, plus ducking and streaming, podcast and broadcast loudness presets on the master bus.
-- Generates captions with Whisper on our GPU, lets you edit them in a captions lane, and exports them burned into the picture or as an SRT or VTT sidecar.
-- Exports H.264 or HEVC MP4 with AAC audio, or MP3 or WAV, at the canvas size or scaled to 720, 1080, 1440 or 2160 lines, and keeps an exports panel with progress and re-render.
+- Generates captions with Whisper on our GPU, lets you edit them in a captions lane, and exports them burned into the picture or as an SRT or VTT sidecar; the transcript panel cuts the video by deleting words or pauses, and Remove silences tightens every gap in one step.
+- Exports video as MP4, MOV, WebM or MKV and audio-only projects as MP3, WAV, Opus or FLAC, at the canvas size or scaled to 720, 1080, 1440 or 2160 lines; the export dialog shows which formats your plan includes, and an exports panel keeps progress and re-render.
 ### How to use it
 1. Create a project: Pick a canvas (16:9 at 1920 x 1080, 9:16 at 1080 x 1920, 1:1, 4:5 or a custom size) and a frame rate of 24, 30 or 60.
 2. Import media: Upload video, images and audio to the media bin. The server renders a preview proxy with a keyframe every second so scrubbing stays cheap.
@@ -29,8 +29,8 @@ Darkroom is a multi-track video editor that runs in a browser tab. You create a 
 5. Export: Choose format, quality, output height, captions mode and loudness preset. ffmpeg renders the timeline on our server and the file appears in the exports panel.
 ### Supported formats
 - Input: MP4, MOV, WebM, MKV, JPG, PNG, WebP, MP3, WAV, AAC
-- Output: MP4 (H.264 / AAC)
-- Preview composites in the browser; the final export is encoded on the server to H.264 or HEVC MP4, or to MP3 or WAV audio.
+- Output: MP4, MOV, WebM, MKV, MP3, WAV, Opus, FLAC
+- Preview composites in the browser; the final export is encoded on the server to MP4, MOV, WebM or MKV video, or to MP3, WAV, Opus or FLAC audio. The export dialog shows which of these your plan includes.
 ### Technical details
 - The export is one ffmpeg invocation: every source is an input, the timeline becomes a filter_complex graph (trim, scale, overlay, drawtext for titles, eq and colour filters, amix with normalize=0 for audio) and the output is encoded in a single pass. Keyframed parameters ride a sendcmd sidecar on the graph, which needs ffmpeg 4.4 or newer on the render host.
 - H.264 uses the h264_nvenc hardware encoder when a probe encode succeeds on the render GPU, otherwise libx264. Quality presets map to NVENC preset p4 at constant quality 23 (Medium), p5 at CQ 19 (High) and p4 at CQ 28 (Low); on libx264 they are preset medium CRF 23, slow CRF 18 and veryfast CRF 28. Both pin yuv420p.
@@ -49,7 +49,7 @@ Darkroom is the wrong tool for a one-step job. If you only need to cut the start
 Q: Is Darkroom free?
 A: Yes. Daily limits and file caps depend on the plan; quote them only from the live plan block. Exports have their own daily counter and do not consume the general operations allowance. These are the defaults; the pricing page shows the live numbers.
 Q: What can I export?
-A: MP4 with H.264 or HEVC video and AAC audio, or MP3 or WAV for audio-only projects. Video can go out at the canvas size or scaled to 720, 1080, 1440 or 2160 lines, with captions burned in, as an SRT or VTT sidecar, or omitted, and with a streaming, podcast or broadcast loudness preset on the mix.
+A: Video as MP4, MOV, WebM or MKV, with H.264, HEVC, VP9, AV1 or ProRes video depending on the container, and audio-only projects as MP3, WAV, Opus or FLAC. The export dialog lists every format and marks the ones your plan does not include. Video can go out at the canvas size or scaled to 720, 1080, 1440 or 2160 lines, with captions burned in, as an SRT or VTT sidecar, or omitted, and with a streaming, podcast or broadcast loudness preset on the mix.
 Q: Which quality preset should I pick?
 A: Medium is CRF 23 on libx264 or constant quality 23 on NVENC and is the sensible default for upload to a platform that re-encodes anyway. High (CRF 18 or CQ 19, preset slow or p5) is for a master you will edit again or show on a large screen. Low (CRF 28 or CQ 28, veryfast or p4) is for a quick preview to send to a colleague.
 Q: Why did my HEVC export fail?
@@ -80,6 +80,6 @@ A: Yes. Projects are saved with revision numbers, so a stale tab cannot overwrit
 
 ## Routing
 
-When to send a visitor here: Send visitors here when they want to edit a real video project: combine several clips, images and audio on a multi-track timeline, add titles, transitions or captions, colour grade or key footage, mix audio, and export an MP4. Phrasings like "edit my video", "put clips together with music" or "make a video with titles" fit.
+When to send a visitor here: Send visitors here when they want to edit a real video project: combine several clips, images and audio on a multi-track timeline, add titles, transitions or captions, colour grade or key footage, mix audio, and export an MP4. Phrasings like "edit my video", "put clips together with music" or "make a video with titles" fit. It also edits by text: with word-timed captions, the Transcript panel cuts the video by deleting words or pauses, and Remove silences tightens every gap in one step ("remove the silences", "tighten the pauses", "cut this sentence"). It does not find filler words such as "um": the transcription usually leaves them out.
 When to send them elsewhere: For a single quick job, use Video Trimmer (video-trimmer) to cut the start or end, Compress Video (compress-video) to shrink a file, or Video Converter (video-converter) to change format. For animating vector artwork rather than footage, use Motion (motion).
 Related tools: video-trimmer (one-step cut without a project); compress-video (shrink the exported MP4); transcribe-video (get captions or a transcript of the speech); extract-audio-from-video (pull the soundtrack out of a clip); motion (animate SVG graphics instead of footage)

@@ -61,6 +61,12 @@ type StudioProject struct {
 	// EDL v3: timeline markers (≤500, sorted by t). Stored in the same sidecar.
 	Markers []StudioMarker `json:"markers,omitempty"`
 
+	// TranscriptFingerprint (MM198) is the client's hash of the clip timing
+	// the captions were made against (lib/studio/transcriptFingerprint.ts):
+	// the transcript panel cuts only while it still matches. Opaque here;
+	// stored in the sidecar; dropped when the caption job writes new cues.
+	TranscriptFingerprint string `json:"transcriptFingerprint,omitempty"`
+
 	// Server-incremented optimistic-concurrency counter (part 07). Bumped on
 	// every tracks save; SaveProject compare-and-sets against it. Not part of
 	// the editable document — the client keeps it outside its undo history.
@@ -539,6 +545,8 @@ type StudioSaveProjectRequest struct {
 
 	// EDL v3 project-level fields.
 	Markers []StudioMarker `json:"markers,omitempty"`
+	// MM198: the timing the captions were made against (opaque, ≤16 chars).
+	TranscriptFingerprint string `json:"transcriptFingerprint,omitempty"`
 
 	// Part 07 (save safety): the revision this save was based on. When set the
 	// repository compare-and-sets and a stale value yields a 409; when omitted

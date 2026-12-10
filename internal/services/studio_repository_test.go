@@ -3,6 +3,7 @@ package services
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/models"
@@ -207,5 +208,34 @@ func TestStudioSidecarMarkersRoundTrip(t *testing.T) {
 	}
 	if loaded.SchemaVersion != 3 {
 		t.Fatalf("sidecar schema version: got %d want 3", loaded.SchemaVersion)
+	}
+}
+
+// MM198: the transcript fingerprint rides the sidecar through a save and a
+// load, and the caption job's cue write drops it (fresh cues match the timing
+// they were made from, so the panel trusts them until the client stamps them).
+func TestStudioSidecarTranscriptFingerprint(t *testing.T) {
+	sidecar := studioProjectSidecar{SchemaVersion: models.StudioSchemaVersionCurrent, Cues: []models.StudioCaptionCue{}, TranscriptFingerprint: "deadbeef"}
+	stored, err := json.Marshal(sidecar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loaded studioProjectSidecar
+	if err := json.Unmarshal(stored, &loaded); err != nil {
+		t.Fatal(err)
+	}
+	if loaded.TranscriptFingerprint != "deadbeef" {
+		t.Fatalf("fingerprint lost: %q", loaded.TranscriptFingerprint)
+	}
+	if !strings.Contains(studioSaveCaptionsSQL, "- 'transcriptFingerprint'") {
+		t.Error("SaveCaptions must drop the stored transcript fingerprint")
+	}
+	if strings.Contains(studioSaveCaptionsSQL, "revision") {
+		t.Error("SaveCaptions must not bump revision")
+	}
+	for in, want := range map[string]string{"deadbeef": "deadbeef", "0123456789abcdef": "0123456789abcdef", "DEADBEEF": "", "0123456789abcdef0": "", "../x": "", "": ""} {
+		if got := models.SanitizeTranscriptFingerprint(in); got != want {
+			t.Errorf("SanitizeTranscriptFingerprint(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

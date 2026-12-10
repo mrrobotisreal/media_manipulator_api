@@ -225,6 +225,12 @@ func main() {
 	// `server_download_served` — the one server-truth event whose call site is a
 	// plain request handler.
 	conversionHandler.SetAnalyticsEmitter(analyticsEmitter)
+	// Open job event streams close when shutdown starts, so a restart does not
+	// wait out the 30 s graceful-shutdown deadline for them.
+	conversionHandler.SetShutdown(ctx.Done())
+	// Every GET event stream ends when shutdown starts, and shutdown logs what is
+	// still open (internal/middleware/drain.go).
+	requestDrain = middleware.NewDrain(ctx)
 	// Content Studio gets its own handler because it persists projects/assets in
 	// Postgres (the conversion handler is stateless). It shares the jobManager so
 	// ingest/export progress flows through the same /api/job/:jobId machinery.
@@ -489,9 +495,9 @@ func main() {
 	<-ctx.Done()
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer shutdownCancel()
-	logging.Info("shutting down http server")
+	logging.Info("shutting down http server", "open", requestDrain.Open())
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		logging.Error("graceful shutdown failed", "error", err.Error())
+		logging.Error("graceful shutdown failed", "error", err.Error(), "still_open", requestDrain.Open())
 	}
 	if adminServer != nil {
 		_ = adminServer.Shutdown(shutdownCtx)
@@ -524,6 +530,7 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 	// MCP spike endpoint, whose path carries the connector token.
 	router := gin.New()
 	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: mcpspike.SkipLog}), gin.Recovery())
+	router.Use(requestDrain.Middleware())
 	_ = router.SetTrustedProxies([]string{"127.0.0.1", "::1"})
 
 	corsConfig := cors.DefaultConfig()
