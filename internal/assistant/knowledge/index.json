@@ -71,9 +71,14 @@
    "before after",
    "compare",
    "shortcuts",
-   "batch"
+   "batch",
+   "psd",
+   "psb",
+   "photoshop",
+   "maximize compatibility",
+   "flattened"
   ],
-  "tokens": 703
+  "tokens": 878
  },
  "editors/photo/effects-lut": {
   "title": "Aperture LUTs and effects: LUT, invert, posterize, threshold, gamma",
