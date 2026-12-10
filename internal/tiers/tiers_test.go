@@ -2,6 +2,7 @@ package tiers
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -641,5 +642,22 @@ func TestAssistantTurnsRow(t *testing.T) {
 		if got := r.For(tier).AssistantTurns; got != want {
 			t.Errorf("%s assistantTurns = %d, want %d", tier, got, want)
 		}
+	}
+}
+
+// MM208: /api/tiers serves connectorCallsPerDay (0/20/200/600 by default,
+// Mitch 2026-12-09); guests are 0 whatever the env says; the operator is
+// unlimited.
+func TestConnectorCallsPerDay(t *testing.T) {
+	cfg := &config.Config{Connector: config.ConnectorConfig{TierFreeCalls: 20, TierPremiumCalls: 200, TierProCalls: 600}}
+	r := New(cfg)
+	for tier, want := range map[Tier]int{TierAnonymous: 0, TierFree: 20, TierPremium: 200, TierPro: 600, TierOperator: Unlimited} {
+		if got := r.For(tier).ConnectorCallsPerDay; got != want {
+			t.Errorf("%s = %d, want %d", tier, got, want)
+		}
+	}
+	b, _ := json.Marshal(r.For(TierFree))
+	if !strings.Contains(string(b), `"connectorCallsPerDay":20`) {
+		t.Errorf("/api/tiers JSON lacks connectorCallsPerDay: %s", b)
 	}
 }

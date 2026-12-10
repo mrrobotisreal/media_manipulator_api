@@ -678,8 +678,6 @@ type Config struct {
 	Admin AdminConfig
 	// Feedback is the tool feedback configuration (MM164, feedback.go).
 	Feedback FeedbackConfig
-	// MCPSpike is the Darkroom agent spike (MM184, mcp_spike.go); dark by default.
-	MCPSpike MCPSpikeConfig
 	// Connector is the AI app connector (MM208, connector.go); off by default.
 	Connector ConnectorConfig
 
@@ -1173,7 +1171,6 @@ func Load() *Config {
 		Reviews:   loadReviewsConfig(),
 		Admin:     loadAdminConfig(),
 		Feedback:  loadFeedbackConfig(),
-		MCPSpike:  loadMCPSpikeConfig(),
 		Connector: loadConnectorConfig(),
 
 		// DR AI Chat Test Lab (see struct doc). The key is the one true secret
