@@ -348,6 +348,21 @@ func findEnhancedWav(workDir, originalWav string) (string, error) {
 	return candidates[0].path, nil
 }
 
+// StudioDeriveDemucsMode is the SeparateVocals mode for a Darkroom derive
+// operation: split_vocals keeps the vocals, split_instrumental keeps
+// everything else. ok is false for an operation Demucs does not run
+// (voice_clean is DeepFilterNet). MM191: split_instrumental used to reach
+// SeparateVocals as its own name, which it refuses.
+func StudioDeriveDemucsMode(op string) (mode string, ok bool) {
+	switch op {
+	case models.StudioDeriveSplitVocals:
+		return AIAudioOpIsolateVocals, true
+	case models.StudioDeriveSplitInstrumental:
+		return AIAudioOpRemoveVocals, true
+	}
+	return "", false
+}
+
 // SeparateVocals runs Demucs htdemucs in two-stems vocals mode. mode picks
 // which stem we keep: AIAudioOpIsolateVocals → vocals.wav,
 // AIAudioOpRemoveVocals → no_vocals.wav.

@@ -8,7 +8,7 @@
 
 ## Summary
 
-Convert, edit, compress, transcribe, summarize, and inspect image, video, and audio files online. Media Manipulator supports media conversion, metadata tools, AI summaries, and privacy-focused file processing.
+Convert, edit, compress, transcribe and inspect image, video and audio files online. Free tools plus browser editors for video, photos and SVG animation.
 
 ## Details
 

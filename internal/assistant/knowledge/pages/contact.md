@@ -8,7 +8,7 @@
 
 ## Summary
 
-Contact the people behind Media Manipulator: support and billing at support@media-manipulator.com, privacy requests at privacy@media-manipulator.com, or the contact form. We usually reply within two business days.
+Contact the people behind Media Manipulator: support and billing, privacy requests, press, or the contact form.
 
 ## Details
 

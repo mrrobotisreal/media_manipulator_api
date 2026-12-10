@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -806,9 +807,7 @@ func (h *StudioHandler) DeriveAsset(c *gin.Context) {
 		return
 	}
 	op := strings.TrimSpace(req.Operation)
-	switch op {
-	case models.StudioDeriveVoiceClean, models.StudioDeriveSplitVocals, models.StudioDeriveSplitInstrumental:
-	default:
+	if !slices.Contains(models.StudioDeriveOperations, op) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Unsupported operation"})
 		return
 	}
@@ -893,13 +892,12 @@ func (h *StudioHandler) runDeriveJob(scope retention.Scope, jobID string, asset 
 	outPath := filepath.Join(workDir, "out.wav")
 
 	var err error
-	switch op {
-	case models.StudioDeriveVoiceClean:
+	if op == models.StudioDeriveVoiceClean {
 		err = h.ai.CleanVoice(ctx, jobID, inPath, outPath, false)
-	case models.StudioDeriveSplitVocals:
-		err = h.ai.SeparateVocals(ctx, jobID, inPath, outPath, services.AIAudioOpIsolateVocals)
-	case models.StudioDeriveSplitInstrumental:
-		err = h.ai.SeparateVocals(ctx, jobID, inPath, outPath, models.StudioDeriveSplitInstrumental)
+	} else if mode, ok := services.StudioDeriveDemucsMode(op); ok {
+		err = h.ai.SeparateVocals(ctx, jobID, inPath, outPath, mode)
+	} else {
+		err = fmt.Errorf("no AI step for derive operation %q", op)
 	}
 	if err != nil {
 		log.Printf("studio derive: %s failed for job %s: %v", op, jobID, err)

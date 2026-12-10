@@ -225,6 +225,9 @@ func main() {
 	// `server_download_served` — the one server-truth event whose call site is a
 	// plain request handler.
 	conversionHandler.SetAnalyticsEmitter(analyticsEmitter)
+	// Open job event streams close when shutdown starts, so a restart does not
+	// wait out the 30 s graceful-shutdown deadline for them.
+	conversionHandler.SetShutdown(ctx.Done())
 	// Content Studio gets its own handler because it persists projects/assets in
 	// Postgres (the conversion handler is stateless). It shares the jobManager so
 	// ingest/export progress flows through the same /api/job/:jobId machinery.
@@ -671,6 +674,10 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 		// single-flight). Same exemptions as /system/health: a GET, so never
 		// quota-charged and outside the route buckets; GlobalIPRPS applies.
 		handlers.NewPublicStatsHandler(store, slog.Default()).Register(api)
+		// MM190: public feature switches {reviews, feedback}, always 200, 5 min
+		// cache. Lets the UI ask "is feedback on?" without probing a route
+		// that answers 404. Same exemptions as /stats/public.
+		handlers.NewFeaturesHandler(publicFeatures()).Register(api)
 		// MM85: public contact form. Not in quotaRoutes (never charged); the
 		// `contact` bucket in routeLimitDispatcher limits it. nil (tests) mounts nothing.
 		handlers.RegisterContactRoutes(api, contactHandler)

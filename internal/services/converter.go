@@ -135,6 +135,13 @@ func (c *Converter) convertImage(job *models.ConversionJob, inputPath, outputPat
 		return fmt.Errorf("invalid image options: %v", err)
 	}
 
+	// MM218: a background-removal job writes PNG, WebP or JPG; an omitted or
+	// any other format is PNG (as before), and never reaches the PDF, SVG or
+	// ICO paths below.
+	if options.AI != nil && options.AI.Enabled && strings.EqualFold(strings.TrimSpace(options.AI.Operation), AIImageOpRemoveBackground) {
+		options.Format = CutoutFormat(options.Format)
+	}
+
 	// Validate options
 	if err := c.validateImageOptions(&options); err != nil {
 		return fmt.Errorf("invalid conversion options: %v", err)
@@ -2451,7 +2458,7 @@ func (c *Converter) runImageAI(ctx context.Context, job *models.ConversionJob, o
 		}
 		return c.ai.FacePrivacy(ctx, job.ID, inputPath, outputPath, options.AI.FaceMode, selectionPath)
 	case AIImageOpRemoveBackground:
-		return c.ai.RemoveBackground(ctx, job.ID, inputPath, outputPath, options.AI.BackgroundModel)
+		return c.removeBackground(ctx, job, options, inputPath, outputPath)
 	case AIImageOpUpscale:
 		return c.ai.UpscaleImage(ctx, job.ID, inputPath, outputPath, options.AI.UpscaleScale, options.AI.UpscaleModel)
 	case AIImageOpRedactText:
@@ -2504,6 +2511,9 @@ func validateAIImageOptions(ai *models.AIImageOptions) error {
 	case AIImageOpRemoveBackground:
 		if model := strings.TrimSpace(ai.BackgroundModel); model != "" && !validBackgroundModels[model] {
 			return fmt.Errorf("unsupported background model: %s", ai.BackgroundModel)
+		}
+		if !ValidCutoutFill(ai.BackgroundFill) {
+			return fmt.Errorf("unsupported background fill: %s (use white or black)", ai.BackgroundFill)
 		}
 	case AIImageOpUpscale:
 		if ai.UpscaleScale != 0 && ai.UpscaleScale != 2 && ai.UpscaleScale != 4 {

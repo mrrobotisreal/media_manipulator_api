@@ -76,10 +76,13 @@ func NewReviewHandler(cfg *config.Config, store ReviewStore, admins *middleware.
 	}
 }
 
+// Enabled reports whether REVIEWS_ENABLED is on (nil = off).
+func (h *ReviewHandler) Enabled() bool { return h != nil && h.enabled }
+
 // RegisterReviewRoutes mounts the user and public routes, only when
 // REVIEWS_ENABLED. A nil handler mounts nothing.
 func RegisterReviewRoutes(r gin.IRouter, h *ReviewHandler) {
-	if h == nil || !h.enabled {
+	if !h.Enabled() {
 		return
 	}
 	g := r.Group("/reviews")
