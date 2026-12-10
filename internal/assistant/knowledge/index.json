@@ -701,7 +701,7 @@
    "metadata removal",
    "file processing"
   ],
-  "tokens": 183
+  "tokens": 5149
  },
  "pages/licenses": {
   "title": "Open-source licences",
@@ -2652,9 +2652,12 @@
    "reduce image file size",
    "shrink image",
    "compress JPG",
-   "compress photo online free"
+   "compress photo online free",
+   "compress image to 100kb",
+   "compress image to 50kb",
+   "compress jpeg to 200kb"
   ],
-  "tokens": 2162
+  "tokens": 2589
  },
  "tools/compress-video": {
   "title": "Compress Video",
@@ -2668,11 +2671,14 @@
    "video compressor",
    "compress video for email",
    "compress video without quality loss",
+   "compress video to 25mb",
+   "compress video for discord",
+   "compress video for whatsapp",
    "video-compressor",
    "compress-mp4",
    "compress mp4"
   ],
-  "tokens": 2534
+  "tokens": 3585
  },
  "tools/content-studio": {
   "title": "Darkroom",

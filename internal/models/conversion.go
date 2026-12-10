@@ -359,6 +359,10 @@ type ImageConversionOptions struct {
 	Vectorize *VectorizeOptions `json:"vectorize,omitempty"`
 	// ICO controls the multi-size .ico generation flow (Format=="ico").
 	ICO *ICOOptions `json:"ico,omitempty"`
+	// TargetSizeBytes (MM185) asks for a JPG or WebP no larger than this many
+	// bytes: the quality, then the dimensions, are searched (at most seven
+	// encodes, services/target_size.go). Quality is ignored when it is set.
+	TargetSizeBytes *int64 `json:"targetSizeBytes,omitempty"`
 }
 
 // VectorizeOptions tunes the potrace-based raster -> SVG conversion. Threshold
@@ -562,6 +566,11 @@ type VideoConversionOptions struct {
 	Preset string `json:"preset,omitempty"`
 	// StripAudio drops the audio track entirely for a smaller file.
 	StripAudio bool `json:"stripAudio,omitempty"`
+	// TargetSizeBytes (MM185) asks for a result no larger than this many
+	// bytes: a two-pass encode planned from the video's length
+	// (services/target_size.go). Not allowed with CRF or VideoBitrateKbps.
+	// MP4, MOV, MKV or WebM with H.264, H.265 or VP9.
+	TargetSizeBytes *int64 `json:"targetSizeBytes,omitempty"`
 }
 
 // AIVideoOptions selects a Phase 1 AI video operation. Only one operation runs

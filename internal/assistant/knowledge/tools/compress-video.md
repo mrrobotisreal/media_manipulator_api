@@ -9,22 +9,23 @@
 
 ## Summary
 
-Shrink MP4, WebM, MOV, MKV, and AVI files for the web, email, social, and cloud uploads. (Video tools)
+Shrink MP4, WebM, MOV, MKV, and AVI files by quality, or to a size you set in MB for Discord, WhatsApp, email and the web. (Video tools)
 
 ## Details
 
-A video file is large because of its bitrate: how many bits the encoder spent per second of footage. Phones and screen recorders spend generously, which is why a short 1080p clip can run to tens or hundreds of megabytes. This page opens a three-control compressor instead of the full converter: a compression level, an output container, and an optional resolution and codec. On our server the job is one FFmpeg command that re-encodes the picture at a constant-quality setting (CRF) chosen by the level, re-encodes the audio to AAC or Opus, and writes the result with the index at the front of the file so it starts playing before it has fully downloaded.
+A video file is large because of its bitrate: how many bits the encoder spent per second of footage. Phones and screen recorders spend generously, which is why a short 1080p clip can run to tens or hundreds of megabytes. This page opens a compact compressor instead of the full converter, with two ways to ask. By quality, you pick a compression level and FFmpeg re-encodes the picture at a constant-quality setting (CRF), so the size follows the content. By target size, you type the most the file may weigh, or pick the Discord, WhatsApp or Email chip, and FFmpeg encodes in two passes at a bitrate planned from the length of the video so the result lands at or under that number. Either way the audio is re-encoded to AAC or Opus and an MP4 is written with its index at the front, so it starts playing before it has fully downloaded.
 ### What it does
 - Re-encodes the video at a fixed quality level rather than a fixed bitrate: Smallest file is CRF 31, Balanced is CRF 26 and High quality is CRF 22.
 - Outputs MP4 (H.264 by default, or H.265/HEVC when you pick it) or WebM (VP9 with Opus audio).
 - Optionally scales the picture down to 1080p, 720p or 480p in the same pass while keeping the aspect ratio.
 - Optionally drops the audio track entirely for the smallest possible file.
+- Compresses to a target size instead: type a size in MB or pick a preset, and a two-pass encode lands at or under it, stepping the resolution down to 1080p, 720p or 480p when the size is too small for the original. The result is never larger than the target.
 - Accepts MP4, MOV, M4V, WebM, MKV, AVI, FLV, WMV, MPEG and MPG uploads; the full converter page handles ProRes and other editing formats.
 ### How to use it
 1. Upload the video: The browser puts the file straight into our storage bucket, then asks the API to start the job.
-2. Choose a level: Balanced is preselected. Smallest file trades visible detail for size; High quality keeps more of it.
+2. Choose quality or a target size: Balanced is preselected. For a hard limit, switch to Target size and type the MB or pick Discord, WhatsApp or Email.
 3. Optionally change format, resolution or codec: MP4 with H.264 plays everywhere; H.265 and WebM are smaller on devices that decode them.
-4. FFmpeg re-encodes: libx264, libx265 or libvpx-vp9 with the CRF for your level, plus AAC or Opus audio and faststart for MP4.
+4. FFmpeg re-encodes: libx264, libx265 or libvpx-vp9 at the CRF for your level, or in two passes at a planned bitrate for a target, plus AAC or Opus audio.
 5. Download the smaller file: The result stays in the job folder until its retention window ends.
 ### Technical details
 - The exact command for MP4 is ffmpeg -i input [-vf scale=-1:H] -c:v libx264 -crf N -pix_fmt yuv420p -movflags +faststart -c:a aac output.mp4, where N is 31, 26 or 22 for the three levels (buildVideoCodecArgs and videoCRF in converter.go). No encoder speed preset is passed, so libx264 runs at its default, medium.
@@ -33,11 +34,18 @@ A video file is large because of its bitrate: how many bits the encoder spent pe
 - A resolution choice becomes scale=-1:1080, scale=-1:720 or scale=-1:480: height fixed, width computed from the source aspect ratio. The height is applied as given, so picking 1080p for a 720p source upscales it and makes the file larger, not smaller; pick a height at or below the source.
 - Remove the audio track adds -an. Otherwise the audio is re-encoded by the FFmpeg native AAC encoder at its default bitrate (no -b:a is passed; for stereo that is typically about 128 kbps), which is a small fraction of the file at any level.
 - Compression is CRF-driven, so the output size follows the content: static slides compress far harder than confetti or water. The server validates CRF to 0 to 51 and the compression level to one of the three names before any encoding starts.
+- A target size is a two-pass encode. Pass 1 analyses the video with the audio off and writes a stats file; pass 2 encodes at the planned average bitrate (-b:v with -pass 2 for libx264 and libvpx-vp9, x265-params pass=2 for libx265). The budget is the target less 4% for rate-control drift and the container overhead, minus the audio, which steps down from 128 to 32 kbps as the target shrinks. A target size cannot be combined with a CRF or a bitrate.
+- The planner works out how many bits each pixel of each frame would get and steps the short side down to 1080, 720 or 480 when that is too few (0.05 bits per pixel for H.264, 0.035 for H.265 and VP9); it never scales up. If the encoded file is still over the target it runs once more at a bitrate scaled by the overshoot; if that is over too, the file is deleted and the job fails, and the failed job gives its daily operation back.
+- Before any encoding the server probes the upload. When the target is below what the video's length allows (at least 100 kbps of picture plus the smallest audio and the container overhead), the request is refused at once with the smallest size that would work, so you can raise the target or trim the video.
 - The upload is also queued for the automated content analysis that every standard conversion receives: frames are sampled and described by a local vision model, and audio is transcribed on our own hardware. The analysis result is stored with the job, not shared.
+### Size presets
+- Compress a video for Discord (20 MB) (`#discord`): Discord's own developer reference puts the default upload limit at 20 MiB for every user, so the Discord chip aims at 20 MB, a little under it. A one minute 1080p clip at that size comes out at 720p with about 2.4 Mbps of picture, which reads cleanly in a chat window. If your account or server allows more, type that number instead.
+- Compress a video for WhatsApp (64 MB) (`#whatsapp`): WhatsApp's help centre gives 64 MB as the default video limit on a slower connection and 100 MB on a faster one, so the WhatsApp chip uses 64 MB, the limit every sender meets. A three minute 1080p clip fits at 720p, and a file that already fits gives WhatsApp less reason to shrink it again on the way.
+- Compress a video for email (25 MB) (`#email`): Gmail allows 25 MB of attachments on a personal account and turns anything larger into a Google Drive link. Other mail services set their own caps; type theirs if it is lower. The Email chip aims at 25 MB, which holds about two minutes of 1080p phone video at 720p. If the message has other attachments, type a smaller size to leave room for them.
 ### When not to use it
 Do not compress a file you still intend to edit or colour grade; every re-encode loses detail, and an editor wants the original or a ProRes intermediate from the full converter instead. Do not use it to make a clip play on a particular device if the problem is the container rather than the size; the video converter changes formats without lowering quality. If your only goal is to cut a section out, the trimmer copies the streams without re-encoding and is both faster and lossless. And if the file is large because it is long, compression helps less than you hope; a 20 minute recording at CRF 26 is still a 20 minute recording.
 ### Use cases
-- Email and chat: Get a 1 minute phone recording under a 25 MB or 100 MB limit without a separate sharing link.
+- Email and chat: Get a 1 minute phone recording under a 20, 25 or 64 MB limit with the matching chip, without a separate sharing link.
 - Website hero and background loops: Encode a WebM or H.264 MP4 that a page can autoplay without a long buffer.
 - Course and meeting recordings: Shrink screen recordings whose static slides compress extremely well at any CRF.
 - Archive copies: Keep a 720p Balanced copy of long originals and move the master to cold storage.
@@ -47,19 +55,21 @@ A: Some detail is always lost in a re-encode. At High quality (CRF 22) and Balan
 Q: Should I pick H.264, H.265 or WebM?
 A: H.264 MP4 plays on everything, including old TVs and corporate laptops. H.265 gives a smaller file at the same CRF but needs a device that decodes HEVC; we tag it hvc1 so Apple players accept it. WebM (VP9 and Opus) is the choice for web pages where you control the player.
 Q: How much smaller will the file be?
-A: It depends on the source bitrate and the content. A phone clip at 12 Mbps has a lot of headroom and shrinks dramatically at CRF 26; a file that was already encoded at a modest bitrate shrinks little, because CRF spends what the picture needs. Dropping to 720p and removing audio always help.
-Q: Does the compressor add a watermark or change the frame rate?
-A: No. The frame rate, duration and aspect ratio are preserved, and nothing is drawn on the picture. Only the codec, the CRF, the optional height and the optional audio removal change.
+A: It depends on the source bitrate and the content. A phone clip at 12 Mbps has a lot of headroom and shrinks dramatically at CRF 26; a file that was already encoded at a modest bitrate shrinks little, because CRF spends what the picture needs. Dropping to 720p and removing audio always help. If you need a particular number, use Target size instead and the result will be at or under it.
+Q: How do I compress a video for Discord?
+A: Switch the compressor to Target size and pick the Discord chip, which aims at 20 MB, just under Discord's default upload limit for everyone. The server encodes in two passes so the file lands at or under that size, keeps the frame rate, and steps the resolution down only when the clip is too long for the size at its original resolution.
+Q: What is the largest video I can send on WhatsApp?
+A: WhatsApp's help centre says 64 MB at 480p on a slower connection and 100 MB at 720p on a faster one. The WhatsApp chip uses 64 MB, so the video goes through on either. Sending a file that already fits means WhatsApp has less reason to shrink it again on the way.
+Q: How do I make a video small enough to email?
+A: Pick the Email chip (25 MB, Gmail's attachment limit for personal accounts) or type your provider's limit in MB. A file over the limit would be sent as a cloud link instead of an attachment; a two minute 1080p phone video fits at 25 MB once it is brought down to 720p.
+Q: Why does it say the smallest possible is about N MB?
+A: Every second of video needs a minimum number of bits to show anything watchable, so a long video cannot fit a tiny target. The server checks this before encoding and tells you the smallest size that would work. Raise the target to it, or trim the video first: half the length needs about half the size.
 Q: Is compressing a video free, and what are the limits?
 A: Daily limits and file caps depend on the plan; quote them only from the live plan block. A compression that fails is refunded. The current numbers are on the pricing page.
-Q: Why is the output not smaller than the original?
-A: The source was probably already compressed efficiently, or it is at a low bitrate for its resolution. CRF cannot go below what the picture requires without a lower level. Try Smallest file, or drop the resolution, or switch to H.265.
-Q: Can I compress a video with no audio or keep the original audio untouched?
-A: A silent source stays silent. Audio in a kept track is always re-encoded to AAC (MP4) or Opus (WebM) by this page; the full video converter is where you set an explicit audio bitrate.
 
 ## Search keywords
 
-`compress-video`, `Compress Video`, `compress video online`, `reduce video file size`, `shrink MP4`, `video compressor`, `compress video for email`, `compress video without quality loss`, `video-compressor`, `compress-mp4`, `compress mp4`
+`compress-video`, `Compress Video`, `compress video online`, `reduce video file size`, `shrink MP4`, `video compressor`, `compress video for email`, `compress video without quality loss`, `compress video to 25mb`, `compress video for discord`, `compress video for whatsapp`, `video-compressor`, `compress-mp4`, `compress mp4`
 
 ## Links
 
