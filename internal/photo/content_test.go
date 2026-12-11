@@ -54,8 +54,65 @@ func TestContentLayerRefusals(t *testing.T) {
 	for extra, code := range cases {
 		wantCode(t, textLayer(extra), Limits{}, code)
 	}
-	wantCode(t, `{"version":1,"source":{"width":1,"height":1},"layers":[{"id":"t","kind":"shape"}]}`, Limits{}, CodeUnknownContentKind)
+	wantCode(t, `{"version":1,"source":{"width":1,"height":1},"layers":[{"id":"t","kind":"sticker"}]}`, Limits{}, CodeUnknownContentKind)
 	wantCode(t, `{"version":1,"source":{"width":1,"height":1},"layers":[{"id":"t","kind":"text","type":"invert"}]}`, Limits{}, CodeInvalidDoc)
+}
+
+func shapeLayer(extra string) string {
+	return strings.Replace(textDoc, "%s", `{"id":"s","kind":"shape"`+extra+`}`, 1)
+}
+
+// TestShapeLayerDefaultsAndClamps (MM222): defaults filled, out-of-range
+// numbers clamped, optional fields absent, and no `shaped` on a shape.
+func TestShapeLayerDefaultsAndClamps(t *testing.T) {
+	l := sanitize(t, shapeLayer(""))["layers"].([]any)[0].(map[string]any)
+	p := l["params"].(map[string]any)
+	if p["shape"] != "rect" || p["fill"] != nil || p["stroke"] != nil {
+		t.Fatalf("defaults: %v", p)
+	}
+	for _, k := range []string{"radius", "points", "arrow"} {
+		if _, has := p[k]; has {
+			t.Fatalf("%s must be absent when unset: %v", k, p)
+		}
+	}
+	if _, has := l["shaped"]; has {
+		t.Fatal("a shape layer never gains shaped")
+	}
+	l = sanitize(t, shapeLayer(`,"params":{"shape":"polygon","radius":3,"points":[{"x":-1,"y":0.5},{"x":2},{"y":1}],`+
+		`"fill":{"color":"#ABCDEF","gradient":{"from":{"x":5}}},"stroke":{"width":1,"dash":"dot"},"future":1}`))["layers"].([]any)[0].(map[string]any)
+	p = l["params"].(map[string]any)
+	fill := p["fill"].(map[string]any)
+	g := fill["gradient"].(map[string]any)
+	if fill["color"] != "#abcdef" || fill["alpha"] != 1.0 || g["color"] != "#000000" || g["from"].(map[string]any)["x"] != 2.0 || g["from"].(map[string]any)["y"] != 0.0 || g["to"].(map[string]any)["y"] != 1.0 {
+		t.Fatalf("fill: %v", fill)
+	}
+	if st := p["stroke"].(map[string]any); st["width"] != 0.05 || st["dash"] != "dot" || st["color"] != "#000000" {
+		t.Fatalf("stroke: %v", st)
+	}
+	pts := p["points"].([]any)
+	if p["radius"] != 0.5 || pts[0].(map[string]any)["x"] != 0.0 || pts[1].(map[string]any)["x"] != 1.0 || pts[2].(map[string]any)["x"] != 0.0 || p["future"] != 1.0 {
+		t.Fatalf("clamps / unknown key: %v", p)
+	}
+}
+
+func TestShapeLayerRefusals(t *testing.T) {
+	for _, extra := range []string{
+		`,"params":{"shape":"star"}`,
+		`,"params":{"shape":"polygon"}`,
+		`,"params":{"shape":"polygon","points":[{"x":0,"y":0},{"x":1,"y":1}]}`,
+		`,"params":{"shape":"line","points":[{"x":0,"y":0}]}`,
+		`,"params":{"shape":"line","arrow":"start"}`,
+		`,"params":{"stroke":{"dash":"wavy"}}`,
+		`,"params":{"radius":null}`,
+		`,"params":{"points":null}`,
+		`,"params":{"fill":{"color":"red"}}`,
+		`,"params":{"points":[` + strings.TrimSuffix(strings.Repeat(`{"x":0,"y":0},`, 257), ",") + `]}`,
+	} {
+		wantCode(t, shapeLayer(extra), Limits{}, CodeInvalidDoc)
+	}
+	// A line without points (corner to corner) and a 256-point polygon are fine.
+	sanitize(t, shapeLayer(`,"params":{"shape":"line","arrow":"both"}`))
+	sanitize(t, shapeLayer(`,"params":{"shape":"polygon","points":[`+strings.TrimSuffix(strings.Repeat(`{"x":0.5,"y":0.5},`, 256), ",")+`]}`))
 }
 
 func TestContentLayerCap(t *testing.T) {
@@ -73,6 +130,11 @@ func TestContentLayerCap(t *testing.T) {
 	wantCode(t, doc, Limits{MaxContentLayers: 99}, CodeTooManyContentLayers)
 	if n := ContentLayerCount([]byte(strings.Replace(textDoc, "%s", `{"id":"a","kind":"text"},{"id":"b","type":"invert"}`, 1))); n != 1 {
 		t.Fatalf("ContentLayerCount = %d", n)
+	}
+	// MM222: text and shape layers count together.
+	wantCode(t, strings.Replace(textDoc, "%s", `{"id":"a","kind":"text"},{"id":"b","kind":"shape"}`, 1), Limits{MaxContentLayers: 1}, CodeTooManyContentLayers)
+	if n := ContentLayerCount([]byte(strings.Replace(textDoc, "%s", `{"id":"a","kind":"text"},{"id":"b","kind":"shape"}`, 1))); n != 2 {
+		t.Fatalf("ContentLayerCount (text + shape) = %d", n)
 	}
 }
 
