@@ -4,12 +4,22 @@ import "math"
 
 // AI video restoration per plan and the long-video mode (MM236).
 //
-// Every default below keeps the pre-MM236 behaviour until the operator sets
-// the variables: each plan's comparison clip is RESTORE_MAX_CLIP_SECONDS, no
-// plan has the long mode, one AI job covers RESTORE_MAX_CLIP_SECONDS of clip
-// (so every clip the old limit allowed costs one), and a part is
-// RESTORE_MAX_FRAMES frames (so every clip the old limit allowed is one part
-// and runs exactly as before).
+// The defaults are the numbers Mitch confirmed on 2026-12-11: anonymous keeps
+// RESTORE_MAX_CLIP_SECONDS (15) for a comparison, every account gets
+// restoreAccountClipSeconds (30, never below the anonymous clip), Premium and
+// Pro get the long mode (5 and 10 minutes), one AI job covers
+// RESTORE_MAX_CLIP_SECONDS of clip (so every clip the old limit allowed still
+// costs one), a part is RESTORE_MAX_FRAMES frames (so every clip the old limit
+// allowed is one part and runs exactly as before), and a job refuses to start
+// below 40 GB free. Every number is an env override.
+
+// Confirmed defaults (MM236, Mitch 2026-12-11).
+const (
+	restoreAccountClipSeconds = 30
+	restorePremiumLongSeconds = 300
+	restoreProLongSeconds     = 600
+	restoreMinFreeDiskGB      = 40
+)
 
 // RestoreTierRow is one public plan's restoration allowance.
 type RestoreTierRow struct {
@@ -41,11 +51,15 @@ func applyRestoreConfig(c *Config) {
 	if base < 1 {
 		base = 1
 	}
+	account := restoreAccountClipSeconds
+	if account < base {
+		account = base
+	}
 	c.RestoreTiers = RestoreTierConfig{
 		Anon:    loadRestoreTierRow("TIER_ANON", RestoreTierRow{ClipSeconds: base}),
-		Free:    loadRestoreTierRow("TIER_FREE", RestoreTierRow{ClipSeconds: base}),
-		Premium: loadRestoreTierRow("TIER_PREMIUM", RestoreTierRow{ClipSeconds: base}),
-		Pro:     loadRestoreTierRow("TIER_PRO", RestoreTierRow{ClipSeconds: base}),
+		Free:    loadRestoreTierRow("TIER_FREE", RestoreTierRow{ClipSeconds: account}),
+		Premium: loadRestoreTierRow("TIER_PREMIUM", RestoreTierRow{ClipSeconds: account, LongSeconds: restorePremiumLongSeconds}),
+		Pro:     loadRestoreTierRow("TIER_PRO", RestoreTierRow{ClipSeconds: account, LongSeconds: restoreProLongSeconds}),
 	}
 	c.RestoreTiers.Anon.LongSeconds = 0
 	for _, row := range []*RestoreTierRow{&c.RestoreTiers.Anon, &c.RestoreTiers.Free, &c.RestoreTiers.Premium, &c.RestoreTiers.Pro} {
@@ -60,7 +74,7 @@ func applyRestoreConfig(c *Config) {
 	c.RestoreLongModels = splitCSVLower(getEnv("RESTORE_LONG_MODELS", "realesrgan,basicvsrpp"))
 	c.RestoreLongMaxSourceWidth = getEnvInt("RESTORE_LONG_MAX_SOURCE_WIDTH", 1280)
 	c.RestoreLongMaxSourceHeight = getEnvInt("RESTORE_LONG_MAX_SOURCE_HEIGHT", 720)
-	c.RestoreMinFreeDiskGB = getEnvIntDefault("RESTORE_MIN_FREE_DISK_GB", 0)
+	c.RestoreMinFreeDiskGB = getEnvIntDefault("RESTORE_MIN_FREE_DISK_GB", restoreMinFreeDiskGB)
 }
 
 // RestoreFramesPerSecondBasis is the frame rate the frame cap assumes:

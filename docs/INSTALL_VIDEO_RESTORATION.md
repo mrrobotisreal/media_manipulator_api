@@ -174,9 +174,10 @@ RESTORE_MAX_SOURCE_WIDTH=1920
 RESTORE_MAX_SOURCE_HEIGHT=1080
 RESTORE_MAX_CONCURRENT_JOBS=1
 RESTORE_MODEL_TIMEOUT_SECONDS=4500
-# MM236: plan clip limits and the long-video mode. Unset, every plan keeps
-# RESTORE_MAX_CLIP_SECONDS and nobody has long mode (the pre-MM236 behaviour).
-# The values below are MM236's proposal; RUNBOOK §4.6 explains each one.
+# MM236: plan clip limits and the long-video mode. The values below are the
+# built-in defaults (confirmed by Mitch 2026-12-11), so these lines can stay
+# commented; uncomment one only to change it. RUNBOOK §4.6 explains each one.
+# Anonymous follows RESTORE_MAX_CLIP_SECONDS above; every account compares 30 s.
 #TIER_ANON_RESTORE_CLIP_SECONDS=15
 #TIER_FREE_RESTORE_CLIP_SECONDS=30
 #TIER_PREMIUM_RESTORE_CLIP_SECONDS=30
