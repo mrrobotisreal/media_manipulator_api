@@ -54,7 +54,7 @@ A: Not with the one-click strip, which removes everything. The image converter's
 Q: How do I know it worked?
 A: The result screen gives the number of tags removed and flags when location data was among them. Open Compare for the full before and after: it is the same ExifTool report run on the output file, so a GPS or serial-number row that survived would show up there.
 Q: Is it free, and how many photos can I strip?
-A: Yes. Daily limits and file caps depend on the plan; quote them only from the live plan block. A job that fails gives its unit back. The live numbers are on the pricing page.
+A: Yes. Each strip is one upload through the standard converter, so it counts as one everyday job. You can strip photos without an account up to a daily allowance; a free account raises that allowance and the largest file you can send, and Premium and Pro raise both again. A job that fails gives its unit back. The pricing page lists each plan's numbers, read live from our servers.
 
 ## Search keywords
 

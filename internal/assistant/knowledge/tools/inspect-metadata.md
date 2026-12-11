@@ -45,8 +45,8 @@ Q: Can I remove what the inspector finds?
 A: Yes. Use the Remove EXIF metadata tool for images; it strips everything and shows a before-and-after diff.
 Q: Why does a large video need a click?
 A: Video and audio over 100 MB are only uploaded when you ask, so you never send a large file by accident.
-Q: Does this count against my daily conversions?
-A: No. Inspection is free of charge and does not spend an operation.
+Q: Does this count against my everyday jobs?
+A: No. Inspection is free of charge and does not spend an everyday job.
 Q: Is the data sent to a third party?
 A: No. ExifTool and ffprobe run on our own servers, and the file is deleted afterwards.
 

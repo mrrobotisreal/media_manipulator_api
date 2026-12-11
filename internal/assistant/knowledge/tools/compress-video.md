@@ -35,7 +35,7 @@ A video file is large because of its bitrate: how many bits the encoder spent pe
 - Remove the audio track adds -an. Otherwise the audio is re-encoded by the FFmpeg native AAC encoder at its default bitrate (no -b:a is passed; for stereo that is typically about 128 kbps), which is a small fraction of the file at any level.
 - Compression is CRF-driven, so the output size follows the content: static slides compress far harder than confetti or water. The server validates CRF to 0 to 51 and the compression level to one of the three names before any encoding starts.
 - A target size is a two-pass encode. Pass 1 analyses the video with the audio off and writes a stats file; pass 2 encodes at the planned average bitrate (-b:v with -pass 2 for libx264 and libvpx-vp9, x265-params pass=2 for libx265). The budget is the target less 4% for rate-control drift and the container overhead, minus the audio, which steps down from 128 to 32 kbps as the target shrinks. A target size cannot be combined with a CRF or a bitrate.
-- The planner works out how many bits each pixel of each frame would get and steps the short side down to 1080, 720 or 480 when that is too few (0.05 bits per pixel for H.264, 0.035 for H.265 and VP9); it never scales up. If the encoded file is still over the target it runs once more at a bitrate scaled by the overshoot; if that is over too, the file is deleted and the job fails, and the failed job gives its daily operation back.
+- The planner works out how many bits each pixel of each frame would get and steps the short side down to 1080, 720 or 480 when that is too few (0.05 bits per pixel for H.264, 0.035 for H.265 and VP9); it never scales up. If the encoded file is still over the target it runs once more at a bitrate scaled by the overshoot; if that is over too, the file is deleted and the job fails, and a failed job is not counted against your everyday jobs.
 - Before any encoding the server probes the upload. When the target is below what the video's length allows (at least 100 kbps of picture plus the smallest audio and the container overhead), the request is refused at once with the smallest size that would work, so you can raise the target or trim the video.
 - The upload is also queued for the automated content analysis that every standard conversion receives: frames are sampled and described by a local vision model, and audio is transcribed on our own hardware. The analysis result is stored with the job, not shared.
 ### Size presets
@@ -65,7 +65,7 @@ A: Pick the Email chip (25 MB, Gmail's attachment limit for personal accounts) o
 Q: Why does it say the smallest possible is about N MB?
 A: Every second of video needs a minimum number of bits to show anything watchable, so a long video cannot fit a tiny target. The server checks this before encoding and tells you the smallest size that would work. Raise the target to it, or trim the video first: half the length needs about half the size.
 Q: Is compressing a video free, and what are the limits?
-A: Daily limits and file caps depend on the plan; quote them only from the live plan block. A compression that fails is refunded. The current numbers are on the pricing page.
+A: Yes. Each compression is one everyday job. Without an account you get a daily allowance with caps on file size, video length and output resolution; a free account raises all four, and Premium and Pro raise them again. A compression that fails is refunded. The pricing page shows the current numbers for every plan.
 
 ## Search keywords
 

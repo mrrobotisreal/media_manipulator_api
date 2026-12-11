@@ -45,7 +45,7 @@ Do not use the resizer to make a small image bigger: ImageMagick only interpolat
 - Form upload limits: Drop the dimensions to get under a megapixel or megabyte cap.
 ### FAQ
 Q: Does resizing cost anything?
-A: No account and no payment for the standard tool. Daily limits and file caps depend on the plan; quote them only from the live plan block. Premium and Pro raise the counts to 300 and 700. See /pricing for the numbers in force today.
+A: No account and no payment for the standard tool. Each resize is one everyday job. A guest has a daily allowance and a per-file size cap; a free account raises both, and Premium and Pro raise them again. See /pricing for the numbers in force today.
 Q: How do I keep the aspect ratio?
 A: Fill in only one of the two fields. A width alone becomes -resize 1600x and the height is computed from the original ratio; a height alone becomes x900 and the width follows.
 Q: Why did my image come out stretched?
