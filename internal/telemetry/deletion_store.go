@@ -254,23 +254,43 @@ func (s *Store) idList(ctx context.Context, q, arg string) ([]string, error) {
 	return out, rows.Err()
 }
 
+// The detach statements (pinned by deletion_detach_test.go). MM234: a detached
+// row loses its session link as well as its user. The sign-in claim
+// (claimJobsQuery) takes every NULL-user row of the caller's session, so a row
+// that kept session_id came back into History as "Expired" at the next
+// POST /api/account/sync, or into a different account signing in on the same
+// session. Nothing reads mm_conversion_jobs.session_id after a delete: job
+// ownership (JobRecord) also reads the ledger rows' owner_session_id.
+const (
+	detachJobQuery = `UPDATE mm_conversion_jobs SET user_id = NULL, session_id = NULL, updated_at = now() WHERE job_id = $1::uuid`
+
+	detachUserJobsQuery = `
+UPDATE mm_conversion_jobs
+SET result_s3_key = NULL, result_file_name = NULL, result_expires_at = NULL,
+    options = options - $2::text[], user_id = NULL, session_id = NULL, updated_at = now()
+WHERE user_id = $1::uuid`
+)
+
 // DetachJob is the job-row half of a user's delete: the job keeps its counts and
 // timings (operational record) but loses everything that names the file AND the
-// user, so it also leaves the owner's history. Idempotent.
+// user AND the session, so it leaves the owner's history and no later sign-in
+// claim can bring it back (MM234). Idempotent.
 func (s *Store) DetachJob(ctx context.Context, jobID string) error {
 	if err := s.AnonymizeJob(ctx, jobID); err != nil {
 		return err
 	}
 	ctx, cancel := s.ctx(ctx)
 	defer cancel()
-	_, err := s.Pool.Exec(ctx, `UPDATE mm_conversion_jobs SET user_id = NULL, updated_at = now() WHERE job_id = $1::uuid`, jobID)
+	_, err := s.Pool.Exec(ctx, detachJobQuery, jobID)
 	return err
 }
 
 // DetachUserJobs anonymizes every conversion job of a user in one transaction
 // (counts and timings stay; result key/name, file-name-like options and the
-// media assets' hashes/names go) and clears user_id so the rows leave the
-// account. Returns the number of job rows detached. Idempotent.
+// media assets' hashes/names go) and clears user_id and session_id so the rows
+// leave the account for good: a later sign-in on the same session (this or
+// another account) claims none of them (MM234). Returns the number of job rows
+// detached. Idempotent.
 func (s *Store) DetachUserJobs(ctx context.Context, userID string) (int64, error) {
 	if !s.Enabled() {
 		return 0, ErrNoStore
@@ -291,11 +311,7 @@ WHERE job_id IN (SELECT job_id FROM mm_conversion_jobs WHERE user_id = $1::uuid)
 	if _, err := tx.Exec(ctx, anonymizeUserVectorExportsSQL, userID); err != nil {
 		return 0, err
 	}
-	tag, err := tx.Exec(ctx, `
-UPDATE mm_conversion_jobs
-SET result_s3_key = NULL, result_file_name = NULL, result_expires_at = NULL,
-    options = options - $2::text[], user_id = NULL, updated_at = now()
-WHERE user_id = $1::uuid`, userID, anonymizeJobKeys)
+	tag, err := tx.Exec(ctx, detachUserJobsQuery, userID, anonymizeJobKeys)
 	if err != nil {
 		return 0, err
 	}

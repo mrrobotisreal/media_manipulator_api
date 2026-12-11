@@ -32,7 +32,7 @@ import (
 //	           the one outcome this route must never produce.
 //	projects   studio_projects (versions and assets cascade)
 //	settings   mm_user_settings, mm_tier_grants
-//	anonymize  mm_conversion_jobs: user_id NULL, file names and hashes dropped
+//	anonymize  mm_conversion_jobs: user_id and session_id NULL (MM234), file names and hashes dropped
 //	analytics  POST /v1/dsr/delete, person scope, with the caller's token. A failure
 //	           is REPORTED, never blocks: the account is going away either way and
 //	           the token will not work again after step "firebase".
