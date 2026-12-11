@@ -353,11 +353,47 @@ func (s *DocumentScanService) prepareDocumentScan(ctx context.Context, req Docum
 	return count, nil
 }
 
-// precleanDocumentPages upscales every page in place with realesrgan-ncnn-vulkan.
-// On any failure the original pages are kept (the caller logs and continues).
+// documentScanPrecleanModel is the Real-ESRGAN model the pre-clean runs.
+const documentScanPrecleanModel = "realesrgan-x4plus"
+
+// precleanDocumentPages makes every page 2x before OCR (it helps HTR on
+// low-resolution phone scans of notes) and writes it back over the original.
+//
+// MM235: realesrgan-x4plus has only 4x weights, and its "-s 2" is the 4x
+// network cut down, which crops or zooms the page, so text at the page's edges
+// could be lost to OCR. Each page is now made the way the AI upscaler makes 2x
+// (upscale2xPlan, runUpscalePlan): one 4x pass in the pre-clean's own
+// document-scan-preclean slot, then halved with Lanczos-3 outside it, exactly
+// 2x with the whole page; a model with 2x weights of its own would run them
+// directly. Pages go one at a time, so only one 4x intermediate is ever on disk
+// or in memory, and a page whose 2x would be over AI_UPSCALE_MAX_OUTPUT_PIXELS
+// is kept as it is (it is not a low-resolution scan, and the limit bounds the
+// intermediate as it does for the upscaler). As before, DocumentScanModelTimeout
+// starts when the first slot is granted and bounds the whole pre-clean (every
+// page's passes and halvings). On any failure every original page is kept (the
+// caller logs and continues).
 func (s *DocumentScanService) precleanDocumentPages(ctx context.Context, req DocumentScanRequest, pagesDir string) error {
 	outDir := pagesDir + "_preclean"
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return err
+	}
+	defer os.RemoveAll(outDir)
+	unitCtx, cancelUnit := context.WithCancelCause(ctx)
+	defer cancelUnit(nil)
+	var clock *time.Timer
+	startClock := func() {
+		if clock == nil && s.cfg.DocumentScanModelTimeout > 0 {
+			limit := s.cfg.DocumentScanModelTimeout
+			clock = time.AfterFunc(limit, func() { cancelUnit(fmt.Errorf("the pre-clean took longer than %s", limit)) })
+		}
+	}
+	defer func() {
+		if clock != nil {
+			clock.Stop()
+		}
+	}()
+	pages, err := os.ReadDir(pagesDir)
+	if err != nil {
 		return err
 	}
 	gpuReq := GPURequest{
@@ -365,40 +401,56 @@ func (s *DocumentScanService) precleanDocumentPages(ctx context.Context, req Doc
 		PreferredOrder: []int{s.cfg.AIRestoreVulkanGPU, s.cfg.AIRestoreCUDAGPU},
 		Priority:       req.GPUPriority,
 	}
-	_, releaseGPU, err := acquireGPUForJob(ctx, s.jobManager, req.JobID, gpuReq)
-	if err != nil {
-		return err
+	maxPixels := s.cfg.AIUpscaleMaxOutputPixels
+	if maxPixels <= 0 {
+		maxPixels = DefaultAIUpscaleMaxOutputPixels
 	}
-	defer releaseGPU()
-	var lease *gpu.Lease
-	if s.gpuMgr != nil {
-		lease, _ = s.gpuMgr.Acquire(ctx, gpu.TaskRealESRGAN, "document_scan", req.JobID, req.RequestID)
+	for _, e := range pages {
+		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".png") {
+			continue
+		}
+		in := filepath.Join(pagesDir, e.Name())
+		w, h, err := ImagePixelSize(unitCtx, in)
+		if err != nil {
+			return fmt.Errorf("read the size of %s: %w", e.Name(), err)
+		}
+		if UpscaleResultPixels(w, h, 2) > maxPixels {
+			log.Printf("document-scan job %s: %s kept as it is (%d x %d; 2x would be over %d pixels)", req.JobID, e.Name(), w, h, maxPixels)
+			continue
+		}
+		out := filepath.Join(outDir, e.Name())
+		if err := runUpscalePlan(unitCtx, upscalePlanRun{
+			tempRoot:   filepath.Dir(pagesDir),
+			tempPrefix: "preclean-" + strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())) + "-",
+			size:       "2x",
+			method:     Upscale2xMethodFor(documentScanPrecleanModel),
+			slot: func(fn func(card int) error) error {
+				return withGPUVia(unitCtx, s.acquire, s.jobManager, req.JobID, gpuReq, func(int) error {
+					startClock()
+					var lease *gpu.Lease
+					if s.gpuMgr != nil {
+						lease, _ = s.gpuMgr.Acquire(unitCtx, gpu.TaskRealESRGAN, "document_scan", req.JobID, req.RequestID)
+					}
+					err := fn(s.cfg.AIRestoreVulkanGPU)
+					if lease != nil {
+						lease.Release(context.Background(), err)
+					}
+					return err
+				})
+			},
+			pass: func(card int, st upscaleStep) error {
+				return s.precleanPass(unitCtx, req, card, st)
+			},
+		}, out, func(workDir string) ([]upscaleStep, string) {
+			return upscale2xPlan(documentScanPrecleanModel, in, out, workDir)
+		}); err != nil {
+			if cause := context.Cause(unitCtx); cause != nil && cause != unitCtx.Err() {
+				return fmt.Errorf("%w (%v)", err, cause)
+			}
+			return err
+		}
 	}
-	unitCtx, cancelUnit := context.WithTimeout(ctx, s.cfg.DocumentScanModelTimeout)
-	defer cancelUnit()
-	res, runErr := s.runner.Run(unitCtx, cmdaudit.Spec{
-		Tool:       "document_scan",
-		Stage:      "prepare",
-		Executable: s.cfg.RealESRGANBin,
-		Args: []string{
-			"-i", pagesDir,
-			"-o", outDir,
-			"-n", "realesrgan-x4plus",
-			"-s", "2",
-			"-g", strconv.Itoa(s.cfg.AIRestoreVulkanGPU),
-			"-f", "png",
-		},
-		ExtraEnv:  restoreVulkanEnv(),
-		RequestID: req.RequestID,
-		JobID:     req.JobID,
-	})
-	if lease != nil {
-		lease.Release(context.Background(), runErr)
-	}
-	if runErr != nil {
-		return fmt.Errorf("realesrgan exit %d: %s", res.ExitCode, commandTail(res.Stderr, 300))
-	}
-	// Swap upscaled pages back over the originals.
+	// Swap the pre-cleaned pages back over the originals.
 	entries, err := os.ReadDir(outDir)
 	if err != nil {
 		return err
@@ -410,6 +462,31 @@ func (s *DocumentScanService) precleanDocumentPages(ctx context.Context, req Doc
 		if err := copyRestoreFile(filepath.Join(outDir, e.Name()), filepath.Join(pagesDir, e.Name())); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// precleanPass runs one realesrgan-ncnn-vulkan pass of the pre-clean through
+// the audited runner, on the Vulkan card.
+func (s *DocumentScanService) precleanPass(ctx context.Context, req DocumentScanRequest, card int, st upscaleStep) error {
+	res, err := s.runCmd(ctx, cmdaudit.Spec{
+		Tool:       "document_scan",
+		Stage:      "prepare",
+		Executable: s.cfg.RealESRGANBin,
+		Args: []string{
+			"-i", st.In,
+			"-o", st.Out,
+			"-n", documentScanPrecleanModel,
+			"-s", strconv.Itoa(st.Scale),
+			"-g", strconv.Itoa(card),
+			"-f", "png",
+		},
+		ExtraEnv:  restoreVulkanEnv(),
+		RequestID: req.RequestID,
+		JobID:     req.JobID,
+	})
+	if err != nil {
+		return fmt.Errorf("realesrgan exit %d: %s", res.ExitCode, commandTail(res.Stderr, 300))
 	}
 	return nil
 }

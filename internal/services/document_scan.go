@@ -41,6 +41,18 @@ type DocumentScanService struct {
 	// (DOCUMENT_SCAN_MAX_CONCURRENT_JOBS, default 1). Jobs beyond the cap stay
 	// pending with stage "queued" until a permit frees up.
 	permits chan struct{}
+	// acquire and run are injectable for tests (nil = the shared GPU
+	// scheduler and runner.Run). Only the pre-clean uses them.
+	acquire gpuAcquireFunc
+	run     func(context.Context, cmdaudit.Spec) (cmdaudit.Result, error)
+}
+
+// runCmd runs spec through the injected run, else the audited runner.
+func (s *DocumentScanService) runCmd(ctx context.Context, spec cmdaudit.Spec) (cmdaudit.Result, error) {
+	if s.run != nil {
+		return s.run(ctx, spec)
+	}
+	return s.runner.Run(ctx, spec)
 }
 
 // NewDocumentScanService wires the document-scan pipeline. gpuMgr, store and
