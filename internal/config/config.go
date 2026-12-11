@@ -80,6 +80,16 @@ type Config struct {
 	// result of every scale: a source whose result would be larger is refused
 	// before the GPU runs, and no allowance is spent.
 	AIUpscaleMaxOutputPixels int64
+	// MM195: 8x. AIUpscale8xEnabled (AI_UPSCALE_8X_ENABLED, default false) is
+	// the switch: while it is off /upload refuses upscaleScale 8 before any
+	// allowance is spent and GET /api/features reports upscale8x: false, so
+	// the form does not offer it. AIUpscale8xMethod (AI_UPSCALE_8X_METHOD,
+	// default x4x2) is how 8x is made: "x4x2" (4x, then the model's own 2x;
+	// only realesr-animevideov3 has 2x weights, the other models run x4x4half)
+	// or "x4x4half" (4x, 4x, then halved with a Lanczos filter). An unknown
+	// value is x4x2 with a warning at startup.
+	AIUpscale8xEnabled bool
+	AIUpscale8xMethod  string
 	// LamaPython is the python interpreter for the simple_lama_inpainting
 	// environment (separate venv to avoid clashing with rembg/realesrgan deps).
 	// RemoveObjectScript is the runtime path to scripts/server/remove_object_lama.py;
@@ -810,6 +820,8 @@ func Load() *Config {
 		VulkanEnvScript:   getEnv("AI_VULKAN_ENV_SCRIPT", "/opt/media-manipulator-ai/env/vulkan-nvidia.sh"),
 
 		AIUpscaleMaxOutputPixels: getEnvInt64("AI_UPSCALE_MAX_OUTPUT_PIXELS", 67108864),
+		AIUpscale8xEnabled:       getEnvBool("AI_UPSCALE_8X_ENABLED", false),
+		AIUpscale8xMethod:        normalizeUpscale8xMethod(getEnv("AI_UPSCALE_8X_METHOD", Upscale8xMethodX4X2)),
 
 		LamaPython:         getEnv("AI_LAMA_PYTHON", "/opt/media-manipulator-ai/venvs/inpaint/bin/python"),
 		RemoveObjectScript: getEnv("AI_REMOVE_OBJECT_SCRIPT", "/opt/media-manipulator-ai/scripts/remove_object_lama.py"),
@@ -1301,6 +1313,28 @@ func clampDuration(d, lo, hi time.Duration) time.Duration {
 		return hi
 	}
 	return d
+}
+
+// The two ways to make an AI upscale 8x (MM195, AI_UPSCALE_8X_METHOD).
+const (
+	// Upscale8xMethodX4X2 is 4x, then the model's own 2x pass. Only a model
+	// with real 2x weights can do it; the others run Upscale8xMethodX4X4Half.
+	Upscale8xMethodX4X2 = "x4x2"
+	// Upscale8xMethodX4X4Half is 4x, 4x again, then halved with a Lanczos
+	// filter.
+	Upscale8xMethodX4X4Half = "x4x4half"
+)
+
+// normalizeUpscale8xMethod returns a known 8x method; anything else is x4x2,
+// with a warning.
+func normalizeUpscale8xMethod(raw string) string {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	switch v {
+	case Upscale8xMethodX4X2, Upscale8xMethodX4X4Half:
+		return v
+	}
+	log.Printf("WARN: AI_UPSCALE_8X_METHOD=%q is not x4x2 or x4x4half; using x4x2", raw)
+	return Upscale8xMethodX4X2
 }
 
 func getEnv(key, defaultValue string) string {

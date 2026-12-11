@@ -37,6 +37,24 @@ func upscaleScaleOption(options map[string]interface{}) (int, bool) {
 	return 0, false
 }
 
+// invalidUpscaleScale is the 400 message for an AI upscale whose upscaleScale
+// is not 2, 4 or 8, or is 8 while AI_UPSCALE_8X_ENABLED is off (MM195); "" for
+// every other job and for a size that can run. Like the stem count, it is
+// checked before any allowance is spent or byte saved.
+func invalidUpscaleScale(options map[string]interface{}, cfg *config.Config) string {
+	if !isUpscaleJob(options) {
+		return ""
+	}
+	scale, ok := upscaleScaleOption(options)
+	switch {
+	case !ok || (scale != 2 && scale != 4 && scale != 8):
+		return "unsupported upscale size: use 2, 4 or 8"
+	case scale == 8 && (cfg == nil || !cfg.AIUpscale8xEnabled):
+		return services.Upscale8xOffMessage
+	}
+	return ""
+}
+
 // isUpscaleJob reports whether the options ask for an enabled AI upscale.
 func isUpscaleJob(options map[string]interface{}) bool {
 	op, enabled := aiOperation(&models.ConversionJob{Options: options})
@@ -65,7 +83,7 @@ func refuseUpscaleOutput(c *gin.Context, cfg *config.Config, options map[string]
 		return false
 	}
 	var tooLarge *services.UpscaleTooLargeError
-	if !errors.As(services.CheckUpscaleOutput(w, h, scale, cfg.AIUpscaleMaxOutputPixels, false), &tooLarge) {
+	if !errors.As(services.CheckUpscaleOutput(w, h, scale, cfg.AIUpscaleMaxOutputPixels, cfg.AIUpscale8xEnabled), &tooLarge) {
 		return false
 	}
 	c.JSON(http.StatusUnprocessableEntity, gin.H{

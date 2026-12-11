@@ -2540,8 +2540,8 @@ func validateAIImageOptions(ai *models.AIImageOptions) error {
 			return fmt.Errorf("unsupported background fill: %s (use white or black)", ai.BackgroundFill)
 		}
 	case AIImageOpUpscale:
-		if ai.UpscaleScale != 0 && ai.UpscaleScale != 2 && ai.UpscaleScale != 4 {
-			return fmt.Errorf("upscale scale must be 2 or 4, got %d", ai.UpscaleScale)
+		if ai.UpscaleScale != 0 && ai.UpscaleScale != 2 && ai.UpscaleScale != 4 && ai.UpscaleScale != 8 {
+			return fmt.Errorf("upscale scale must be 2, 4 or 8, got %d", ai.UpscaleScale)
 		}
 		if model := strings.TrimSpace(ai.UpscaleModel); model != "" && !validUpscaleModels[model] {
 			return fmt.Errorf("unsupported upscale model: %s", ai.UpscaleModel)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -16,6 +17,8 @@ import (
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
+
+	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
 )
 
 // AI upscale sizes and the limit on the result (MM195).
@@ -117,4 +120,102 @@ func (a *AIService) upscaleMaxOutputPixels() int64 {
 		return a.cfg.AIUpscaleMaxOutputPixels
 	}
 	return DefaultAIUpscaleMaxOutputPixels
+}
+
+// Upscale8xOffMessage is the refusal while AI_UPSCALE_8X_ENABLED is off.
+const Upscale8xOffMessage = "8x is not available yet: use 2x or 4x"
+
+// upscaleModelsWith2xWeights are the models whose 2x pass has weights of its
+// own (realesr-animevideov3-x2.param/.bin). Every other model has only 4x
+// weights: realesrgan-ncnn-vulkan loads <model>.param whatever -s says, so its
+// "2x" is the 4x network cut down, the crop or zoom 2x is known for (README and
+// src/main.cpp of Real-ESRGAN-ncnn-vulkan, read 2026-12-11).
+var upscaleModelsWith2xWeights = map[string]bool{
+	"realesr-animevideov3": true,
+}
+
+// Upscale8xMethodFor is how 8x is made for a model under the configured method:
+// x4x2 only for a model with real 2x weights, else x4x4half.
+func Upscale8xMethodFor(method, model string) string {
+	if method == config.Upscale8xMethodX4X2 && upscaleModelsWith2xWeights[model] {
+		return config.Upscale8xMethodX4X2
+	}
+	return config.Upscale8xMethodX4X4Half
+}
+
+// Upscale8xMethods is the effective method for every model (GET /api/features).
+func Upscale8xMethods(method string) map[string]string {
+	out := make(map[string]string, len(validUpscaleModels))
+	for m := range validUpscaleModels {
+		out[m] = Upscale8xMethodFor(method, m)
+	}
+	return out
+}
+
+// upscaleStep is one realesrgan-ncnn-vulkan pass of an 8x run.
+type upscaleStep struct {
+	In, Out string
+	Scale   int
+}
+
+// upscale8xSteps is the plan for an 8x run in workDir: the GPU passes, and
+// halve = the file the last pass writes is halved into outputPath.
+func upscale8xSteps(method, inputPath, outputPath, workDir string) (steps []upscaleStep, halve string) {
+	first := filepath.Join(workDir, "pass1-x4.png")
+	if method == config.Upscale8xMethodX4X2 {
+		return []upscaleStep{{inputPath, first, 4}, {first, outputPath, 2}}, ""
+	}
+	second := filepath.Join(workDir, "pass2-x16.png")
+	return []upscaleStep{{inputPath, first, 4}, {first, second, 4}}, second
+}
+
+func (a *AIService) upscale8xEnabled() bool { return a.cfg != nil && a.cfg.AIUpscale8xEnabled }
+
+func (a *AIService) upscale8xMethod() string {
+	if a.cfg == nil || a.cfg.AIUpscale8xMethod == "" {
+		return config.Upscale8xMethodX4X2
+	}
+	return a.cfg.AIUpscale8xMethod
+}
+
+// upscale8x runs both GPU passes under one slot (the second reads the first's
+// PNG from the job's own temp dir), then, for x4x4half, halves the 16x image
+// on the CPU outside the slot. The temp dir is removed whatever happens.
+func (a *AIService) upscale8x(ctx context.Context, jobID, inputPath, outputPath, model string) error {
+	tempRoot := ""
+	if a.cfg != nil {
+		tempRoot = a.cfg.TempDir
+	}
+	if tempRoot == "" {
+		tempRoot = os.TempDir()
+	}
+	if err := os.MkdirAll(tempRoot, 0o755); err != nil {
+		return fmt.Errorf("create temp dir for 8x: %w", err)
+	}
+	workDir, err := os.MkdirTemp(tempRoot, "upscale8x-"+jobID+"-")
+	if err != nil {
+		return fmt.Errorf("create 8x temp dir: %w", err)
+	}
+	defer os.RemoveAll(workDir)
+
+	method := Upscale8xMethodFor(a.upscale8xMethod(), model)
+	steps, halve := upscale8xSteps(method, inputPath, outputPath, workDir)
+	if err := a.withToolGPU(ctx, jobID, aiGPUKeyUpscale, a.cfg.AIVulkanGPU, func(card int) error {
+		for i, st := range steps {
+			if err := a.realESRGAN(ctx, card, st.In, st.Out, model, st.Scale); err != nil {
+				return fmt.Errorf("8x pass %d of %d (%s): %w", i+1, len(steps), method, err)
+			}
+			a.sendProgress(jobID, 30+(i+1)*25)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if halve != "" {
+		if err := halvePNGLanczos(ctx, halve, outputPath); err != nil {
+			return err
+		}
+	}
+	a.sendProgress(jobID, 95)
+	return nil
 }

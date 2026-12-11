@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/middleware"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/models"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/services"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/tiers"
 )
@@ -122,4 +124,52 @@ func TestUploadRefusesAnOversizedUpscaleAndSpendsNothing(t *testing.T) {
 		t.Fatal("a plain conversion was checked against the upscale limit")
 	}
 	_ = h
+}
+
+// MM195 decision 3 and acceptance 2: 8x while AI_UPSCALE_8X_ENABLED is off,
+// and any size but 2, 4 or 8, are refused by the real upload handler with a
+// 400 before an allowance is chosen or a byte saved. With the switch on, 8x
+// gets past the check and spends one AI job like every other size.
+func TestUploadRefuses8xWhileOffBeforeSpending(t *testing.T) {
+	cfg := config.Load()
+	if cfg.AIUpscale8xEnabled {
+		t.Fatal("8x must ship switched off")
+	}
+	store := &ledgerStore{}
+	r, _ := upscaleUploadRouter(t, cfg, store)
+	img := upscalePNGBytes(t, 16, 16)
+	for _, scale := range []interface{}{float64(8), float64(3), float64(16), "big", 4.5} {
+		w := postUpscale(r, img, upscaleOptions(scale), "s-8x")
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "upscale_scale") {
+			t.Fatalf("scale %v: %d %s, want 400 upscale_scale", scale, w.Code, w.Body.String())
+		}
+		if w.Header().Get(middleware.HeaderQuotaMetric) != "" {
+			t.Errorf("scale %v: an allowance was chosen before the refusal", scale)
+		}
+	}
+	if w := postUpscale(r, img, upscaleOptions(float64(8)), "s-8x"); !strings.Contains(w.Body.String(), services.Upscale8xOffMessage) {
+		t.Errorf("8x off message: %s", w.Body.String())
+	}
+	if store.get("s-8x|ai_ops") != 0 || store.get("s-8x|ops") != 0 {
+		t.Fatal("a refused size spent an allowance")
+	}
+
+	cfg.AIUpscale8xEnabled = true
+	r, _ = upscaleUploadRouter(t, cfg, store)
+	w := postUpscale(r, img, upscaleOptions(float64(8)), "s-8x-on")
+	if w.Code != http.StatusOK || w.Header().Get(middleware.HeaderQuotaMetric) != models.MetricAIOps {
+		t.Fatalf("8x on: %d %q %s, want 200 charged to ai_ops", w.Code, w.Header().Get(middleware.HeaderQuotaMetric), w.Body.String())
+	}
+	if store.get("s-8x-on|ai_ops") != 1 {
+		t.Fatalf("8x spent %d AI jobs, want exactly 1", store.get("s-8x-on|ai_ops"))
+	}
+}
+
+// MM195 decision 5: one AI job per run, whatever the size.
+func TestUpscaleSpendsOneAIJobAtEverySize(t *testing.T) {
+	for _, s := range []float64{2, 4, 8} {
+		if got := QuotaMetricForJob(upscaleOptions(s)); got != models.MetricAIOps {
+			t.Errorf("%vx spends %q, want ai_ops", s, got)
+		}
+	}
 }

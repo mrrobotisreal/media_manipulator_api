@@ -619,15 +619,26 @@ func (a *AIService) RemoveBackground(ctx context.Context, jobID, inputPath, outp
 // project-pinned ICD JSON so we set env vars directly rather than sourcing the
 // helper. NOTE: On this server we observed -s 2 with realesrgan-x4plus
 // producing apparent crop/zoom on at least one 640x360 photo even though the
-// output dimensions doubled. -t 0 (auto tiling) was required to avoid tile
-// seams; we deliberately do NOT secretly run 4x and downscale — keep behavior
-// honest and let the UI surface a caveat.
+// output dimensions doubled. MM195 found why: the binary loads the same 4x
+// weights whatever -s says for every model but realesr-animevideov3, and at
+// -s 2 it copies only part of each 4x tile into a 2x image (upstream issues
+// Real-ESRGAN-ncnn-vulkan#17 and Real-ESRGAN#536). -t 0 (auto tiling) was
+// required to avoid tile seams; 2x still does NOT secretly run 4x and
+// downscale (MM195 leaves 2x as it is, and the UI surfaces the caveat).
+//
+// MM195: 8x, behind AI_UPSCALE_8X_ENABLED, is two passes under one GPU slot,
+// made the way upscale8xSteps says (AI_UPSCALE_8X_METHOD), and one AI job like
+// every other size. Every size is refused before the GPU when its result would
+// be over AI_UPSCALE_MAX_OUTPUT_PIXELS.
 func (a *AIService) UpscaleImage(ctx context.Context, jobID, inputPath, outputPath string, scale int, model string) error {
 	if scale == 0 {
 		scale = 4
 	}
-	if scale != 2 && scale != 4 {
-		return fmt.Errorf("upscale scale must be 2 or 4, got %d", scale)
+	if scale != 2 && scale != 4 && scale != 8 {
+		return fmt.Errorf("upscale scale must be 2, 4 or 8, got %d", scale)
+	}
+	if scale == 8 && !a.upscale8xEnabled() {
+		return fmt.Errorf("%s", Upscale8xOffMessage)
 	}
 	if model == "" {
 		model = "realesrgan-x4plus"
@@ -642,7 +653,7 @@ func (a *AIService) UpscaleImage(ctx context.Context, jobID, inputPath, outputPa
 	// upload route refuses it first, before a job exists). A source whose size
 	// cannot be read goes on: the binary reports its own error.
 	if w, h, err := ImagePixelSize(ctx, inputPath); err == nil {
-		if err := CheckUpscaleOutput(w, h, scale, a.upscaleMaxOutputPixels(), false); err != nil {
+		if err := CheckUpscaleOutput(w, h, scale, a.upscaleMaxOutputPixels(), a.upscale8xEnabled()); err != nil {
 			return err
 		}
 	}
@@ -651,27 +662,37 @@ func (a *AIService) UpscaleImage(ctx context.Context, jobID, inputPath, outputPa
 		return fmt.Errorf("create output dir: %w", err)
 	}
 	a.sendProgress(jobID, 30)
-	env := []string{
-		"VK_ICD_FILENAMES=/opt/media-manipulator-ai/vulkan/nvidia_icd_egl.json",
-		"VK_DRIVER_FILES=/opt/media-manipulator-ai/vulkan/nvidia_icd_egl.json",
-		"VK_LOADER_LAYERS_DISABLE=*",
+	if scale == 8 {
+		return a.upscale8x(ctx, jobID, inputPath, outputPath, model)
 	}
 	if err := a.withToolGPU(ctx, jobID, aiGPUKeyUpscale, a.cfg.AIVulkanGPU, func(card int) error {
-		args := []string{
-			"-i", inputPath,
-			"-o", outputPath,
-			"-n", model,
-			"-s", strconv.Itoa(scale),
-			"-t", "0",
-			"-g", strconv.Itoa(card),
-			"-f", "png",
-		}
-		return a.exec(ctx, "realesrgan-ncnn-vulkan", env, a.cfg.RealESRGANBin, args...)
+		return a.realESRGAN(ctx, card, inputPath, outputPath, model, scale)
 	}); err != nil {
 		return err
 	}
 	a.sendProgress(jobID, 95)
 	return nil
+}
+
+// realESRGANEnv pins the Vulkan loader to the NVIDIA ICD.
+var realESRGANEnv = []string{
+	"VK_ICD_FILENAMES=/opt/media-manipulator-ai/vulkan/nvidia_icd_egl.json",
+	"VK_DRIVER_FILES=/opt/media-manipulator-ai/vulkan/nvidia_icd_egl.json",
+	"VK_LOADER_LAYERS_DISABLE=*",
+}
+
+// realESRGAN runs one realesrgan-ncnn-vulkan pass on card.
+func (a *AIService) realESRGAN(ctx context.Context, card int, in, out, model string, scale int) error {
+	args := []string{
+		"-i", in,
+		"-o", out,
+		"-n", model,
+		"-s", strconv.Itoa(scale),
+		"-t", "0",
+		"-g", strconv.Itoa(card),
+		"-f", "png",
+	}
+	return a.exec(ctx, "realesrgan-ncnn-vulkan", realESRGANEnv, a.cfg.RealESRGANBin, args...)
 }
 
 // RedactText runs the OCR-based PII redactor. detect picks pii vs all-text and

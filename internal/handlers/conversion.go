@@ -235,6 +235,12 @@ func (h *ConversionHandler) UploadFile(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 		return
 	}
+	// MM195: an upscale size other than 2, 4 or 8, or 8 while its switch is
+	// off, is refused before any allowance is spent.
+	if msg := invalidUpscaleScale(options, h.cfg); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg, "reason": "upscale_scale"})
+		return
+	}
 
 	// MM18: refuse an explicit over-cap output height before anything is saved.
 	if refuseOutputHeight(c, requestedOutputHeight(options)) {
