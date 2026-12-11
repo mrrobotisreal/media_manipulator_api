@@ -52,9 +52,12 @@ type AssistantConfig struct {
 	MaxEditRounds int
 	// PlanTurnCost is ASSISTANT_PLAN_TURN_COST (default 3).
 	PlanTurnCost int
-	// BuildStepTurnCost is ASSISTANT_BUILD_STEP_TURN_COST (default 1, MM210):
-	// what each step of "Build it" spends, on top of the plan's own cost. The
-	// one place the build's price lives; the panel reads it from capabilities.
+	// BuildStepTurnCost is ASSISTANT_BUILD_STEP_TURN_COST (default 0 = free,
+	// MM210, Mitch 2026-12-10): what each step of "Build it" spends on top of
+	// the plan's own cost. The one place the build's price lives; the panel
+	// reads it from capabilities. A step only gets this price inside a
+	// conversation that holds a plan (see the handler); otherwise it costs an
+	// ordinary message.
 	BuildStepTurnCost int
 	// MaxFrameBytes is ASSISTANT_MAX_FRAME_BYTES (default 307200).
 	MaxFrameBytes int
@@ -104,7 +107,7 @@ func loadAssistantConfig() AssistantConfig {
 		MaxEditRounds:    getEnvInt("ASSISTANT_MAX_EDIT_ROUNDS", 3),
 		PlanTurnCost:     getEnvInt("ASSISTANT_PLAN_TURN_COST", 3),
 		// MM210 decision 4 (the planner's proposal, pending Mitch): one edit per step.
-		BuildStepTurnCost: getEnvInt("ASSISTANT_BUILD_STEP_TURN_COST", 1),
+		BuildStepTurnCost: max(0, getEnvIntDefault("ASSISTANT_BUILD_STEP_TURN_COST", 0)),
 		MaxFrameBytes:     getEnvInt("ASSISTANT_MAX_FRAME_BYTES", 307200),
 
 		GuidePerSessionPerHour: getEnvInt("RATE_LIMIT_ASSISTANT_GUIDE_PER_SESSION_PER_HOUR", 20),

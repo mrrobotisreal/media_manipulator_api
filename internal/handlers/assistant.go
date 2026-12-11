@@ -40,8 +40,9 @@ import (
 // guide messages, editResult continuations and the operator are never charged;
 // an anonymous copilot message is 401 sign_in_required before any charge; a
 // copilot message spends one assistant_turns unit, "Plan my edit"
-// ASSISTANT_PLAN_TURN_COST units, each step of "Build it" (MM210)
-// ASSISTANT_BUILD_STEP_TURN_COST units. The engine refunds them when the upstream
+// ASSISTANT_PLAN_TURN_COST units, each step of "Build it" (MM210) that follows a
+// plan in the same conversation ASSISTANT_BUILD_STEP_TURN_COST units (default 0,
+// free). The engine refunds them when the upstream
 // fails before any content reached the user (MM73).
 
 // AssistantHandler serves /api/assistant/*.
@@ -221,6 +222,23 @@ func (h *AssistantHandler) editSurfaces() []string {
 // TurnUsageStore reads today's counters (capabilities' remaining turns).
 type TurnUsageStore interface {
 	UsageForDay(ctx context.Context, subjectKind models.UsageSubjectKind, subjectKey string, day time.Time) (map[string]int64, error)
+}
+
+// buildStepHistory is how many recent messages a build step's plan is looked
+// for in: about four messages per step (message, edit, result, confirmation).
+const buildStepHistory = assistant.MaxBuildSteps*6 + 16
+
+// buildStepCovered reports whether this build step belongs to a plan made in
+// the same conversation (MM210). No conversation or no store: not covered.
+func (h *AssistantHandler) buildStepCovered(c *gin.Context, conv *telemetry.AssistantConversation) bool {
+	if conv == nil || h.store == nil {
+		return false
+	}
+	msgs, err := h.store.RecentAssistantMessages(c.Request.Context(), conv.ID, buildStepHistory)
+	if err != nil {
+		return false
+	}
+	return assistant.BuildStepCovered(msgs)
 }
 
 func (h *AssistantHandler) usedTurns(c *gin.Context, a assistantCaller) int {
@@ -407,8 +425,11 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 		if body.Plan {
 			n = h.cfg.PlanTurnCost
 		}
-		if body.BuildStep != nil {
-			// MM210: each step of "Build it" spends ASSISTANT_BUILD_STEP_TURN_COST.
+		if body.BuildStep != nil && h.buildStepCovered(c, turn.Conversation) {
+			// MM210: each step of "Build it" spends ASSISTANT_BUILD_STEP_TURN_COST
+			// (default 0: free after the plan), but only inside a conversation
+			// whose last plan still has steps left; any other buildStep message
+			// costs an ordinary turn, so the flag cannot make edits free.
 			n = h.cfg.BuildStepTurnCost
 		}
 		// A plan that does not fit is refused before counting: the middleware

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/assistant/analyze"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/telemetry"
 )
 
 // ChatBody is the POST /api/assistant/chat body (design §10). Exactly one of
@@ -263,4 +264,34 @@ func AsBodyError(err error) (*BodyError, bool) {
 		return be, true
 	}
 	return nil, false
+}
+
+// BuildStepCovered reports whether a conversation's stored messages hold a
+// "Plan my edit" turn whose build still has steps left: the last plan user
+// message is followed by fewer than MaxBuildSteps build-step messages (MM210).
+// Only then does a build step get the build price (ASSISTANT_BUILD_STEP_TURN_COST);
+// otherwise it costs an ordinary message, so buildStep cannot make edits free.
+func BuildStepCovered(msgs []telemetry.AssistantMessage) bool {
+	steps, seen := 0, false
+	for i := len(msgs) - 1; i >= 0; i-- {
+		m := msgs[i]
+		if m.Role != "user" {
+			continue
+		}
+		var c struct {
+			Plan      bool `json:"plan"`
+			BuildStep bool `json:"buildStep"`
+		}
+		if json.Unmarshal(m.Content, &c) != nil {
+			continue
+		}
+		if c.Plan {
+			seen = true
+			break
+		}
+		if c.BuildStep {
+			steps++
+		}
+	}
+	return seen && steps < MaxBuildSteps
 }
