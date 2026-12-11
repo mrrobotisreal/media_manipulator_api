@@ -1306,6 +1306,7 @@ Medi (code name `assistant`, ADR-0018, design `docs/design/MEDI_ASSISTANT.md`) i
 | `ASSISTANT_TOOL_MAX_ROUNDS` | `4` | Upstream rounds per request (server tools `search_help`/`get_recipe`/`get_tool_page`). Past it: `error {code:"tool_limit"}`. |
 | `ASSISTANT_MAX_EDIT_ROUNDS` | `3` | `apply_edits` calls per turn (the verify loop; MM115 raised it from 2 so a visual edit can be adjusted twice, each time citing a meter). |
 | `ASSISTANT_PLAN_TURN_COST` | `3` | `assistant_turns` units a "Plan my edit" turn spends. |
+| `ASSISTANT_BUILD_STEP_TURN_COST` | `0` | `assistant_turns` units each step of "Build it" (Darkroom, MM210) spends on top of the plan; 0 = free (Mitch, 2026-12-10). Only a step that follows a plan in the same conversation, at most 20 after it, gets this price; any other `buildStep` message costs one ordinary turn. Unlike the other costs, `0` is accepted. Sent to the panel as `capabilities.costs.buildStep`. |
 | `ASSISTANT_MAX_FRAME_BYTES` | `307200` | Preview JPEG cap (magic-byte checked). Frames go upstream only and are never stored or logged. |
 | `TIER_<FREE\|PREMIUM\|PRO>_ASSISTANT_TURNS_PER_DAY` | `5` / `50` / `150` | Copilot turns per day (metric `assistant_turns`, `/api/tiers` field `assistantTurns`). **Proposed numbers** (design §11 Q3). Anonymous is always 0 (copilot needs an account); operator uncounted. |
 | `RATE_LIMIT_ASSISTANT_GUIDE_PER_SESSION_PER_HOUR` / `_PER_IP_PER_HOUR` / `_PER_USER_PER_HOUR` | `20` / `40` / `60` | Bucket `assistant_guide`: anonymous per session + IP, signed in per account. |

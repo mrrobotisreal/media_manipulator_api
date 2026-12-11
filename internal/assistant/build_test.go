@@ -2,8 +2,11 @@ package assistant
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/mrrobotisreal/media_manipulator_api/internal/telemetry"
 )
 
 // MM210: "Build it" runs a Darkroom plan one step at a time. Each step is a
@@ -133,4 +136,55 @@ func TestBuildStepContinuationConfirmsOnly(t *testing.T) {
 	if got := strings.Join(v.em.types(), ","); got != "meta,delta,usage,done" {
 		t.Fatalf("continuation events = %s", got)
 	}
+}
+
+// MM210 (free build steps): the build price applies only to a step whose
+// conversation holds a plan, and at most MaxBuildSteps steps after it.
+func TestBuildStepCovered(t *testing.T) {
+	user := func(c string) telemetry.AssistantMessage {
+		return telemetry.AssistantMessage{Role: "user", Content: json.RawMessage(c)}
+	}
+	asst := telemetry.AssistantMessage{Role: "assistant", Content: json.RawMessage(`{"text":"ok"}`)}
+	plan, step, plain := user(`{"text":"cut","plan":true}`), user(`{"text":"Do step 1","buildStep":true}`), user(`{"text":"hi"}`)
+	cases := []struct {
+		name string
+		msgs []telemetry.AssistantMessage
+		want bool
+	}{
+		{"empty", nil, false},
+		{"no plan", []telemetry.AssistantMessage{plain, asst, step, asst}, false},
+		{"plan then steps", []telemetry.AssistantMessage{plain, asst, plan, asst, step, asst, step, asst}, true},
+		{"plan then a plain message", []telemetry.AssistantMessage{plan, asst, plain, asst}, true},
+		{"bad content is skipped", []telemetry.AssistantMessage{plan, user(`not json`), asst}, true},
+	}
+	for _, c := range cases {
+		if got := BuildStepCovered(c.msgs); got != c.want {
+			t.Errorf("%s: got %v", c.name, got)
+		}
+	}
+	many := []telemetry.AssistantMessage{plan}
+	for i := 0; i < MaxBuildSteps; i++ {
+		many = append(many, step, asst)
+	}
+	if BuildStepCovered(many) {
+		t.Error("more than MaxBuildSteps steps after one plan must not stay free")
+	}
+	if !BuildStepCovered(many[:len(many)-2]) {
+		t.Error("MaxBuildSteps-1 steps after a plan are still covered")
+	}
+}
+
+// The build step's user message is stored with buildStep:true, so the next
+// step can find its plan.
+func TestBuildStepStoredFlag(t *testing.T) {
+	v := studioEnv(t, round{deltas: []string{"placed"}})
+	v.run(v.turn(buildMsg("Do step 1: place the beach clip", 1, 3), "user-1"), nil)
+	for _, msgs := range v.st.msgs {
+		for _, m := range msgs {
+			if m.Role == "user" && strings.Contains(string(m.Content), `"buildStep":true`) {
+				return
+			}
+		}
+	}
+	t.Fatal("no user message stored with buildStep:true")
 }

@@ -44,7 +44,7 @@ A: No for the guide: anyone can ask it about tools, settings and plans. The copi
 Q: Can Medi run a job without me pressing anything?
 A: No. It can only prepare a job and show the card. A click on the card is the one thing that starts a job or opens a tool, so an assistant mistake can never use up an allowance by itself.
 Q: What does a copilot edit cost me?
-A: Each message that makes an edit uses one of your daily copilot edits; planning a whole edit step by step uses a few, and each step of a Darkroom build uses more. The panel shows what a plan or a build will use before you press it. The guide, asking questions and undoing are free. The daily number for each plan is in the table on this page and on the pricing page.
+A: Each message that makes an edit uses one of your daily copilot edits; planning a whole edit step by step uses a few, and running a plan's steps with Build it in Darkroom costs nothing extra. The panel shows what a plan will use before you press it. The guide, asking questions and undoing are free. The daily number for each plan is in the table on this page and on the pricing page.
 Q: Which tools can Medi set up for me?
 A: About ninety, each with its real list of options, from video and audio converters to image filters, PDF tools and the AI tools. For the rest, such as the editors themselves, it explains and links. If you ask for a setting a tool does not have, it tells you so.
 Q: How do I undo a Medi edit, and can I check it first?

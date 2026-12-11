@@ -58,3 +58,27 @@ func TestAssistantCopilotSurfacesExplicit(t *testing.T) {
 		t.Fatalf("surfaces = %v", a.CopilotSurfaces)
 	}
 }
+
+// MM210: "Build it" steps are free by default, and 0 is a valid value (getEnvInt
+// would turn it back into the default); a negative value reads as 0.
+func TestAssistantBuildStepTurnCost(t *testing.T) {
+	t.Setenv("ASSISTANT_BUILD_STEP_TURN_COST", "")
+	if got := Load().Assistant.BuildStepTurnCost; got != 0 {
+		t.Fatalf("default = %d, want 0", got)
+	}
+	t.Setenv("ASSISTANT_BUILD_STEP_TURN_COST", "0")
+	if got := Load().Assistant.BuildStepTurnCost; got != 0 {
+		t.Fatalf("0 = %d", got)
+	}
+	t.Setenv("ASSISTANT_BUILD_STEP_TURN_COST", "2")
+	if got := Load().Assistant.BuildStepTurnCost; got != 2 {
+		t.Fatalf("2 = %d", got)
+	}
+	t.Setenv("ASSISTANT_BUILD_STEP_TURN_COST", "-4")
+	if got := Load().Assistant.BuildStepTurnCost; got != 0 {
+		t.Fatalf("-4 = %d", got)
+	}
+	if got := Load().Assistant.PlanTurnCost; got != 3 {
+		t.Fatalf("plan cost changed: %d", got)
+	}
+}
