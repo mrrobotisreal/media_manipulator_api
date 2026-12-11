@@ -612,6 +612,17 @@ const (
 	StudioDeriveReverseProxy = "reverse_proxy"
 )
 
+// StudioDeriveNameSuffixes are the endings a derived asset's name gets (the
+// handler's deriveAssetName). The hourly derive-orphan rule (MM227) matches
+// them, so a name change here must keep the old ending in the list until every
+// row with it is gone.
+var StudioDeriveNameSuffixes = map[string]string{
+	StudioDeriveVoiceClean:        " — cleaned",
+	StudioDeriveSplitVocals:       " — vocals",
+	StudioDeriveSplitInstrumental: " — music",
+	"":                            " — derived",
+}
+
 // StudioDeriveOperations is every operation POST /api/studio/assets/:id/derive
 // accepts (reverse_proxy has its own route). The handler validates against it,
 // and the test of services.StudioDeriveDemucsMode walks it, so an operation

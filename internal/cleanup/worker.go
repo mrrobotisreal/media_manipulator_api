@@ -9,7 +9,8 @@
 //     that have no live ledger row (pre-MM22 data, crashed writers, temp files),
 //     at the global 24 h / 24 h / 1 h windows.
 //  3. JobManager.CleanupOldJobs: drops finished jobs from the in-memory map.
-//  4. once an hour, the Postgres purges (counters, incidents, raw IPs, old runs).
+//  4. once an hour, the Postgres purges (counters, incidents, raw IPs, old runs)
+//     and the Darkroom derive-orphan rule (MM227).
 //
 // Everything is dry-run while RETENTION_SWEEP_DRY_RUN is true (the default).
 // We avoid deleting jobs that the in-memory JobManager still considers active
@@ -52,10 +53,22 @@ type OrphanLedger interface {
 	LiveLedgerLocators(ctx context.Context, kinds, locators []string) (map[string]bool, error)
 }
 
+// DeriveOrphans is the hourly Darkroom derive-orphan rule (MM227,
+// handlers.StudioDeriveOrphanCleaner): assets failed AI derives left in
+// projects. In dry run it only counts; it returns assets deleted (or, in dry
+// run, matched).
+type DeriveOrphans interface {
+	SweepDeriveOrphans(ctx context.Context, dryRun bool) (int64, error)
+}
+
 // EventEmitter is the slice of *analyticsemit.Emitter the worker uses.
 type EventEmitter interface {
 	Emit(ev analyticsemit.Event)
 }
+
+// DeriveOrphansRule is the derive-orphan rule's key in a run's
+// properties.purge (beside the Postgres purge rules).
+const DeriveOrphansRule = "derive_orphans"
 
 // legacyMarkerFile is the per-directory retention marker pre-MM22 builds wrote
 // (".mm-retention", hours as text). It is NEVER read any more. It survives only
@@ -83,6 +96,8 @@ type Worker struct {
 	Janitor JobJanitor
 	Orphans OrphanLedger
 	Emitter EventEmitter
+	// DeriveOrphans runs with the hourly purges (MM227); nil skips it.
+	DeriveOrphans DeriveOrphans
 
 	lastPurge time.Time
 	now       func() time.Time
@@ -270,8 +285,17 @@ func (w *Worker) tick(ctx context.Context) {
 		for k, v := range purged {
 			out[k] = v
 		}
+		if w.DeriveOrphans != nil {
+			n, err := w.DeriveOrphans.SweepDeriveOrphans(ctx, dry)
+			switch {
+			case err != nil && !errors.Is(err, telemetry.ErrNoStore):
+				logger.Warn("retention: derive-orphan rule failed", "error", err.Error())
+			case n > 0:
+				out[DeriveOrphansRule] = n
+			}
+		}
 		props["purge"] = out
-		logger.Info("retention purges complete", "dryRun", dry, "counts", purged)
+		logger.Info("retention purges complete", "dryRun", dry, "counts", out)
 	}
 
 	run.DeletedFiles = files
