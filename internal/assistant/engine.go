@@ -151,6 +151,7 @@ type storedContent struct {
 	HasFrame   bool          `json:"hasFrame,omitempty"`
 	Digest     string        `json:"digest,omitempty"`
 	Plan       bool          `json:"plan,omitempty"`
+	BuildStep  bool          `json:"buildStep,omitempty"`
 	ToolCalls  []ToolCall    `json:"toolCalls,omitempty"`
 	Actions    []storedEvent `json:"actions,omitempty"`
 	ToolCallID string        `json:"toolCallId,omitempty"`
@@ -488,7 +489,7 @@ func (r *run) exec(prep *Prepared) {
 		}
 		current = append(current, um)
 		if r.persist {
-			sc := storedContent{Text: b.Message.Text, Page: b.Page.Path, HasFrame: r.t.FrameURL != "", Plan: b.Plan}
+			sc := storedContent{Text: b.Message.Text, Page: b.Page.Path, HasFrame: r.t.FrameURL != "", Plan: b.Plan, BuildStep: b.BuildStep != nil}
 			if b.Context != nil && b.Context.Digest != "" {
 				sc.Digest = truncateBytes(b.Context.Digest, digestStoreBytes)
 			}
