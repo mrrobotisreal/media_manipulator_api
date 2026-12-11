@@ -608,6 +608,8 @@ func setupRouter(cfg *config.Config, conversionHandler *handlers.ConversionHandl
 	}
 	router.Use(exceptConnectorPaths(cors.New(corsConfig)))
 	router.Use(middleware.RequestContext())
+	// MM232: Mitch's monitoring crawler; labels its analytics events, nothing else.
+	router.Use(middleware.CrawlerMark(analyticsEmitter))
 	router.Use(middleware.AccessLog(store, enricher))
 	// MM208 (moved from the MM184 spike): after the handler, the connector's
 	// sign-in continuation path is rewritten so the access log above never
