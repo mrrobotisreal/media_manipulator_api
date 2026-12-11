@@ -869,49 +869,89 @@ func (h *StudioHandler) DeriveAsset(c *gin.Context) {
 }
 
 func (h *StudioHandler) runDeriveJob(scope retention.Scope, jobID string, asset *models.StudioAsset, srcKey, derivedKey, op string) {
-	if err := h.jobManager.UpdateJobStatus(jobID, models.StatusProcessing); err != nil {
+	runDerive(scope, h.jobManager, h.deriveSteps(), h.cfg.UploadDir, h.cfg.CommandTimeout, jobID, asset, srcKey, derivedKey, op)
+}
+
+// deriveSteps is the I/O of runDerive, injectable so every failure path is
+// testable without S3, the GPU or Postgres.
+type deriveSteps struct {
+	// download fetches the source asset's original to path.
+	download func(ctx context.Context, key, path string) error
+	// transform runs the AI step for op (DeepFilterNet or Demucs).
+	transform func(ctx context.Context, jobID, op, inPath, outPath string) error
+	// audio stores the result as the derived asset (ingestStudioAudio).
+	audio studioAudioSteps
+	// remove deletes the derived asset after a failure (MM227).
+	remove func(assetID string)
+}
+
+func (h *StudioHandler) deriveSteps() deriveSteps {
+	return deriveSteps{
+		download:  h.downloadS3Object,
+		transform: h.deriveTransform,
+		audio:     h.studioAudioSteps(),
+		remove:    h.removeFailedDerive,
+	}
+}
+
+// deriveTransform runs the AI step of a derive operation.
+func (h *StudioHandler) deriveTransform(ctx context.Context, jobID, op, inPath, outPath string) error {
+	if op == models.StudioDeriveVoiceClean {
+		return h.ai.CleanVoice(ctx, jobID, inPath, outPath, false)
+	}
+	if mode, ok := services.StudioDeriveDemucsMode(op); ok {
+		return h.ai.SeparateVocals(ctx, jobID, inPath, outPath, mode)
+	}
+	return fmt.Errorf("no AI step for derive operation %q", op)
+}
+
+// runDerive is the derive job. DeriveAsset created the asset row (and its
+// ledger rows) before starting it, so every failure removes that asset again
+// (MM227): the job is failed first, so the client sees the error at once and
+// drops the bin entry, then st.remove deletes the row, the derived WAV and any
+// proxy or peaks already written under it, through the bin's own delete path.
+func runDerive(scope retention.Scope, jobs *services.JobManager, st deriveSteps, uploadDir string, timeout time.Duration,
+	jobID string, asset *models.StudioAsset, srcKey, derivedKey, op string) {
+	fail := func(msg string) {
+		_ = jobs.UpdateJobError(jobID, msg)
+		st.remove(asset.ID)
+	}
+	if err := jobs.UpdateJobStatus(jobID, models.StatusProcessing); err != nil {
 		log.Printf("studio derive: failed to mark job %s processing: %v", jobID, err)
+		st.remove(asset.ID)
 		return
 	}
-	ctx, cancel := context.WithTimeout(retention.WithScope(context.Background(), scope), h.cfg.CommandTimeout)
+	ctx, cancel := context.WithTimeout(retention.WithScope(context.Background(), scope), timeout)
 	defer cancel()
 
-	workDir := filepath.Join(h.cfg.UploadDir, jobID, "derive")
+	workDir := filepath.Join(uploadDir, jobID, "derive")
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
-		_ = h.jobManager.UpdateJobError(jobID, "Failed to prepare workspace")
+		fail("Failed to prepare workspace")
 		return
 	}
 	defer func() { _ = os.RemoveAll(workDir) }()
 
 	inPath := filepath.Join(workDir, "in"+strings.ToLower(filepath.Ext(srcKey)))
-	if err := h.downloadS3Object(ctx, srcKey, inPath); err != nil {
+	if err := st.download(ctx, srcKey, inPath); err != nil {
 		log.Printf("studio derive: download source failed: %v", err)
-		_ = h.jobManager.UpdateJobError(jobID, "Failed to download source media")
+		fail("Failed to download source media")
 		return
 	}
 	outPath := filepath.Join(workDir, "out.wav")
 
-	var err error
-	if op == models.StudioDeriveVoiceClean {
-		err = h.ai.CleanVoice(ctx, jobID, inPath, outPath, false)
-	} else if mode, ok := services.StudioDeriveDemucsMode(op); ok {
-		err = h.ai.SeparateVocals(ctx, jobID, inPath, outPath, mode)
-	} else {
-		err = fmt.Errorf("no AI step for derive operation %q", op)
-	}
-	if err != nil {
+	if err := st.transform(ctx, jobID, op, inPath, outPath); err != nil {
 		log.Printf("studio derive: %s failed for job %s: %v", op, jobID, err)
-		_ = h.jobManager.UpdateJobError(jobID, err.Error())
+		fail(err.Error())
 		return
 	}
 
-	if msg, err := ingestStudioAudio(ctx, h.studioAudioSteps(), jobID, asset, derivedKey, outPath); err != nil {
+	if msg, err := ingestStudioAudio(ctx, st.audio, jobID, asset, derivedKey, outPath); err != nil {
 		log.Printf("studio derive: %s for job %s: %v", msg, jobID, err)
-		_ = h.jobManager.UpdateJobError(jobID, msg)
+		fail(msg)
 		return
 	}
-	_ = h.jobManager.UpdateJobResult(jobID, "/api/studio/assets/"+asset.ID+"/proxy")
-	if err := h.jobManager.UpdateJobStatus(jobID, models.StatusCompleted); err != nil {
+	_ = jobs.UpdateJobResult(jobID, "/api/studio/assets/"+asset.ID+"/proxy")
+	if err := jobs.UpdateJobStatus(jobID, models.StatusCompleted); err != nil {
 		log.Printf("studio derive: failed to mark job %s completed: %v", jobID, err)
 	}
 }
@@ -1036,16 +1076,10 @@ func (h *StudioHandler) uploadLocalToS3(ctx context.Context, localPath, key, con
 
 func deriveAssetName(orig, op string) string {
 	base := strings.TrimSuffix(orig, filepath.Ext(orig))
-	switch op {
-	case models.StudioDeriveVoiceClean:
-		return base + " — cleaned"
-	case models.StudioDeriveSplitVocals:
-		return base + " — vocals"
-	case models.StudioDeriveSplitInstrumental:
-		return base + " — music"
-	default:
-		return base + " — derived"
+	if suffix, ok := models.StudioDeriveNameSuffixes[op]; ok && op != "" {
+		return base + suffix
 	}
+	return base + models.StudioDeriveNameSuffixes[""]
 }
 
 // ----------------------------------------------------------------------- //

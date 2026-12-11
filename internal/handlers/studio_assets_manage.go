@@ -10,8 +10,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gin-gonic/gin"
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/services"
@@ -179,34 +177,10 @@ func (h *StudioHandler) DeleteAsset(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), deleteTimeout)
 	defer cancel()
-	res, err := h.expirer.ExpireNow(ctx, ledgerFilterForAsset(id))
+	res, err := removeStudioAsset(ctx, h.expirer, h.projectStore, h.deleteKeysBestEffort, id)
 	if err != nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Deletion is temporarily unavailable"})
 		return
-	}
-	if res.Matched == 0 {
-		// Pre-ledger asset: no ledger row to sweep. Remove its objects, then the row.
-		keys, rowFound, kerr := h.projectStore.StudioAssetKeys(ctx, id)
-		if kerr == nil && rowFound {
-			failed := h.deleteKeysBestEffort(ctx, keys)
-			if failed == 0 {
-				if derr := h.projectStore.DeleteStudioAssetRow(ctx, id); derr != nil {
-					res.Pending++
-				} else {
-					res.Objects += len(keys)
-				}
-			} else {
-				res.Pending += failed
-			}
-		} else if kerr != nil {
-			res.Pending++
-		}
-	} else {
-		// The ledger row is gone only when the sweep finished; make sure the row
-		// itself does not linger if the sweeper skipped it.
-		if res.Pending == 0 {
-			_ = h.projectStore.DeleteStudioAssetRow(ctx, id)
-		}
 	}
 	if h.onDelete != nil {
 		h.onDelete("asset")
@@ -216,17 +190,8 @@ func (h *StudioHandler) DeleteAsset(c *gin.Context) {
 
 // deleteKeysBestEffort deletes keys from S3 and returns how many failed.
 func (h *StudioHandler) deleteKeysBestEffort(ctx context.Context, keys []string) int {
-	if h.s3Client == nil || h.cfg == nil {
+	if h.cfg == nil {
 		return len(keys)
 	}
-	failed := 0
-	for _, k := range keys {
-		if _, err := h.s3Client.DeleteObject(ctx, &s3.DeleteObjectInput{
-			Bucket: aws.String(h.cfg.S3Bucket), Key: aws.String(k),
-		}); err != nil {
-			log.Printf("studio: legacy asset key delete failed (%s): %v", k, err)
-			failed++
-		}
-	}
-	return failed
+	return deleteS3KeysBestEffort(ctx, h.s3Client, h.cfg.S3Bucket, keys)
 }

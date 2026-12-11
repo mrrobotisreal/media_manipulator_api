@@ -358,6 +358,12 @@ func main() {
 		worker.Janitor = jobManager
 		worker.Orphans = store
 		worker.Emitter = analyticsEmitter
+		// MM227: hourly, with the purges: Darkroom assets failed AI derives left
+		// behind, deleted through the bin's own delete path (its own user-delete
+		// sweeper: the data controls' one is built later). Dry run only counts.
+		worker.DeriveOrphans = handlers.NewStudioDeriveOrphanCleaner(
+			newUserDeleteSweeper(cfg, store, jobManager, s3Client, metricsReg, logging),
+			store, s3Client, cfg.S3Bucket, cfg.CommandTimeout, logging)
 		if cfg.CleanupDryRun || cfg.RetentionSweepDryRun {
 			logging.Warn("retention sweeper is in DRY-RUN mode: nothing will be deleted. Set RETENTION_SWEEP_DRY_RUN=false (and CLEANUP_DRY_RUN=false) after reviewing mm_cleanup_runs.properties")
 		} else {
