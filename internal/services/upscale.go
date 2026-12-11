@@ -205,9 +205,14 @@ func (a *AIService) upscale8xMethod() string {
 	return a.cfg.AIUpscale8xMethod
 }
 
-// upscale2xSteps is the plan for a 2x run of a 4x-only model in workDir (MM235):
-// one 4x pass, then halve = that file halved into outputPath.
-func upscale2xSteps(inputPath, workDir string) (steps []upscaleStep, halve string) {
+// upscale2xPlan is the plan for 2x of one image with model in workDir (MM235):
+// the model's own 2x pass straight to outputPath, or, for a model with only 4x
+// weights, one 4x pass into workDir and halve = that file halved into
+// outputPath. The AI upscaler and the document scanner's pre-clean both use it.
+func upscale2xPlan(model, inputPath, outputPath, workDir string) (steps []upscaleStep, halve string) {
+	if Upscale2xMethodFor(model) == Upscale2xMethodNative {
+		return []upscaleStep{{inputPath, outputPath, 2}}, ""
+	}
 	x4 := filepath.Join(workDir, "pass1-x4.png")
 	return []upscaleStep{{inputPath, x4, 4}}, x4
 }
@@ -224,50 +229,85 @@ func (a *AIService) upscale8x(ctx context.Context, jobID, inputPath, outputPath,
 // halved, so the result is exactly 2x the source with the source's framing.
 func (a *AIService) upscale2xHalved(ctx context.Context, jobID, inputPath, outputPath, model string) error {
 	return a.upscaleSteps(ctx, jobID, model, "2x", Upscale2xMethodX4Half, outputPath, func(workDir string) ([]upscaleStep, string) {
-		return upscale2xSteps(inputPath, workDir)
+		return upscale2xPlan(model, inputPath, outputPath, workDir)
 	})
 }
 
-// upscaleSteps runs every GPU pass of a plan under one ai_upscale slot (each
-// pass reads the previous one's PNG from the job's own temp dir), then, when
-// the plan names a file to halve, halves it into outputPath on the CPU outside
-// the slot, so the GPU is not held while the CPU works. plan builds the passes
-// inside the job's temp dir, which is removed whatever happens. size ("2x",
-// "8x") and method only label errors and the temp dir.
+// upscaleSteps runs a plan for the AI upscaler: its passes under one
+// ai_upscale slot on the Vulkan card, with the job's progress.
 func (a *AIService) upscaleSteps(ctx context.Context, jobID, model, size, method, outputPath string, plan func(workDir string) ([]upscaleStep, string)) error {
 	tempRoot := ""
 	if a.cfg != nil {
 		tempRoot = a.cfg.TempDir
 	}
+	if err := runUpscalePlan(ctx, upscalePlanRun{
+		tempRoot:   tempRoot,
+		tempPrefix: "upscale" + size + "-" + jobID + "-",
+		size:       size,
+		method:     method,
+		slot: func(fn func(card int) error) error {
+			return a.withToolGPU(ctx, jobID, aiGPUKeyUpscale, a.cfg.AIVulkanGPU, fn)
+		},
+		pass: func(card int, st upscaleStep) error {
+			return a.realESRGAN(ctx, card, st.In, st.Out, model, st.Scale)
+		},
+		afterPass: func(done, total int) { a.sendProgress(jobID, 30+done*50/total) },
+	}, outputPath, plan); err != nil {
+		return err
+	}
+	a.sendProgress(jobID, 95)
+	return nil
+}
+
+// upscalePlanRun is how one caller runs a plan: the GPU slot it takes and how
+// it runs one realesrgan-ncnn-vulkan pass. The AI upscaler brings its
+// ai_upscale slot; the document scanner's pre-clean brings its
+// document-scan-preclean slot and its audited runner (MM235).
+type upscalePlanRun struct {
+	tempRoot   string // where the plan's temp dir is made ("" = os.TempDir())
+	tempPrefix string
+	size       string // "2x", "8x": labels errors
+	method     string // labels errors
+	slot       func(fn func(card int) error) error
+	pass       func(card int, st upscaleStep) error
+	afterPass  func(done, total int) // may be nil
+}
+
+// runUpscalePlan runs every GPU pass of a plan under one slot (each pass reads
+// the previous one's PNG from the plan's own temp dir), then, when the plan
+// names a file to halve, halves it into outputPath on the CPU outside the
+// slot, so the GPU is not held while the CPU works. The temp dir is removed
+// whatever happens.
+func runUpscalePlan(ctx context.Context, r upscalePlanRun, outputPath string, plan func(workDir string) ([]upscaleStep, string)) error {
+	tempRoot := r.tempRoot
 	if tempRoot == "" {
 		tempRoot = os.TempDir()
 	}
 	if err := os.MkdirAll(tempRoot, 0o755); err != nil {
-		return fmt.Errorf("create temp dir for %s: %w", size, err)
+		return fmt.Errorf("create temp dir for %s: %w", r.size, err)
 	}
-	workDir, err := os.MkdirTemp(tempRoot, "upscale"+size+"-"+jobID+"-")
+	workDir, err := os.MkdirTemp(tempRoot, r.tempPrefix)
 	if err != nil {
-		return fmt.Errorf("create %s temp dir: %w", size, err)
+		return fmt.Errorf("create %s temp dir: %w", r.size, err)
 	}
 	defer os.RemoveAll(workDir)
 
 	steps, halve := plan(workDir)
-	if err := a.withToolGPU(ctx, jobID, aiGPUKeyUpscale, a.cfg.AIVulkanGPU, func(card int) error {
+	if err := r.slot(func(card int) error {
 		for i, st := range steps {
-			if err := a.realESRGAN(ctx, card, st.In, st.Out, model, st.Scale); err != nil {
-				return fmt.Errorf("%s pass %d of %d (%s): %w", size, i+1, len(steps), method, err)
+			if err := r.pass(card, st); err != nil {
+				return fmt.Errorf("%s pass %d of %d (%s): %w", r.size, i+1, len(steps), r.method, err)
 			}
-			a.sendProgress(jobID, 30+(i+1)*50/len(steps))
+			if r.afterPass != nil {
+				r.afterPass(i+1, len(steps))
+			}
 		}
 		return nil
 	}); err != nil {
 		return err
 	}
 	if halve != "" {
-		if err := halvePNGLanczos(ctx, halve, outputPath, size); err != nil {
-			return err
-		}
+		return halvePNGLanczos(ctx, halve, outputPath, r.size)
 	}
-	a.sendProgress(jobID, 95)
 	return nil
 }

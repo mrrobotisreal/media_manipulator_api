@@ -365,6 +365,14 @@ entirely.
 > binary (the same one AI Image/Video Restoration use, under
 > `/opt/media-manipulator-ai/bin/`) on the Vulkan card — **no new install**. If
 > that binary isn't present, preclean just reports unavailable and is skipped.
+> Each page is made exactly 2x with `realesrgan-x4plus` the way the AI upscaler
+> makes 2x (MM235): one `-s 4` pass in the `document-scan-preclean` GPU slot,
+> then a Lanczos-3 halving in Go outside the slot, one page at a time. That
+> model has only 4x weights, so its `-s 2` cropped or zoomed the page and could
+> drop text at the edges. A page whose 2x would be over
+> `AI_UPSCALE_MAX_OUTPUT_PIXELS` (about 67 MP) is kept as it is.
+> `DOCUMENT_SCAN_MODEL_TIMEOUT_SECONDS` bounds the whole pre-clean from the
+> first slot grant; if it fails, every original page is kept.
 
 ---
 
