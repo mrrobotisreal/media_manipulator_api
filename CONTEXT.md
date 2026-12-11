@@ -111,7 +111,7 @@ _Avoid_: calling a plain transcript a summary; "analysis" for this feature.
 _Avoid_: "deep mode" for anything but the synthesis model choice.
 
 **Voices** (MM77, ADR-0015):
-The feature: clone a voice from the user's own 5-60 s clip, design one from a text description, speak text in a saved or preset voice, convert a recording to a voice, and shift pitch/formant. Routes `/api/voices/*`, jobs `voice_tts` | `voice_convert` | `voice_shift` (the `mode` column carries the voice id or preset name), tier fields `voices*`, env `VOICES_*` and `TIER_*_VOICES_*`.
+The feature: clone a voice from the user's own 5-60 s clip, design one from a text description, speak text in a saved or preset voice, convert a recording to a voice, and shift pitch/formant. Routes `/api/voices/*`, jobs `voice_tts` | `voice_convert` | `voice_shift` (the `mode` column carries the voice id or preset name), tier fields `voices*`, env `VOICES_*` and `TIER_*_VOICES_*`. `GET /api/features` reports `voices` (MM207): `VOICES_ENABLED` with a `VOICES_URL`, the switch, not mm-voices' live health.
 _Avoid_: "TTS" or "clone" as the feature name in identifiers; "voiceover" (that is Darkroom's recorded narration, MM79 builds on voices for it).
 
 **mm_voices**:
