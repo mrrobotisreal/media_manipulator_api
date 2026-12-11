@@ -23,7 +23,7 @@ This page opens the image converter with AI Upscale locked in and the output set
 ### How to use it
 1. Upload a small or soft image: JPG, PNG or WebP. The smaller the input, the more the model has to invent.
 2. Pick a size and a model: 4x is preselected, 2x is smaller and 8x, where offered, is for small images. realesrgan-x4plus for photos, the anime models for line art and cartoon frames.
-3. Real-ESRGAN runs on the GPU: realesrgan-ncnn-vulkan -i in -o out -n <model> -s <2|4> -t 0 -g <gpu> -f png, twice in a row for 8x
+3. Real-ESRGAN runs on the GPU: realesrgan-ncnn-vulkan -i in -o out -n <model> -s <2|4> -t 0 -g <gpu> -f png; for 2x on the photo and anime models -s 4, then halved; twice in a row for 8x
 4. Download the PNG: converted.png at 2x, 4x or 8x the original pixel dimensions.
 ### Supported formats
 - Input: jpg, jpeg, png, webp
@@ -32,7 +32,7 @@ This page opens the image converter with AI Upscale locked in and the output set
 ### Technical details
 - The call is UpscaleImage in ai_tools.go. It launches realesrgan-ncnn-vulkan with -n for the model, -s for the scale, -t 0 for automatic tile size, -g for the GPU index and -f png; the Vulkan ICD is pinned by environment variables so the loader always finds the NVIDIA driver.
 - Only sizes 2, 4 and 8 and only the three model names realesrgan-x4plus, realesrgan-x4plus-anime and realesr-animevideov3 are accepted; anything else is rejected before the job starts. 8 is accepted only while the server has 8x switched on, and the form shows it only then.
-- realesrgan-x4plus and realesrgan-x4plus-anime ship with 4x weights only, and realesrgan-ncnn-vulkan runs those weights whatever scale it is asked for, so their 2x can look slightly cropped or zoomed on some images; it was seen on the server with a 640 x 360 photo. realesr-animevideov3 has weights of its own for 2x. The form shows that caveat when 2x is picked, and the API does not quietly swap in 4x and a resize.
+- realesrgan-x4plus and realesrgan-x4plus-anime ship with 4x weights only, and realesrgan-ncnn-vulkan asked for -s 2 cuts that 4x network down, which crops or zooms the picture. So for those two models 2x is made as 4x and then halved with a Lanczos filter on the server CPU, in the same job: the result is exactly twice the original width and height and keeps the whole picture. realesr-animevideov3 has weights of its own for 2x and runs them directly.
 - 8x is two GPU passes in one job. realesr-animevideov3 can make it as 4x and then its own 2x. realesrgan-x4plus and realesrgan-x4plus-anime have no 2x pass of their own, so for them 8x is 4x twice, which makes a 16x image, then halved to 8x with a Lanczos filter on the server CPU. The form names the method for the model you pick before you convert.
 - Because the AI path bypasses ImageMagick and the exiftool copy, the quality, resize, filter and metadata settings in the form do nothing here, and the PNG carries no EXIF from the original.
 - Pixel count grows with the square of the size: 2x means 4 times as many pixels, 4x means 16 times and 8x means 64 times. The uncompressed RGB of the output is width x height x 3 bytes, which bounds how large the PNG can be.
@@ -50,7 +50,7 @@ A: Yes, within the daily AI allowance. Each upscale spends one AI job whatever t
 Q: How is this different from the image resizer?
 A: The resizer runs ImageMagick, which interpolates existing pixels and makes a larger but softer image. This tool runs a trained Real-ESRGAN network that synthesizes edges and texture at the larger size. It is an inference, not recovered data. It runs one model per job; to compare several upscaling models on the same image side by side, use AI image restoration.
 Q: Should I pick 2x, 4x or 8x?
-A: 4x is the default and gives the most consistent output. With the photo and anime models, 2x runs their 4x weights and can look slightly cropped on some images, so if 4x is more than you need, consider 4x followed by a resize down. 8x, where the form offers it, is for small images up to about 1 megapixel: it takes two passes and longer, and the bigger the jump, the more of the detail is invented.
+A: 4x is the default. 2x is half that size and keeps the whole picture: with the photo and anime models it runs 4x and halves the result, so pick it whenever 4x would be bigger than you need. 8x, where the form offers it, is for small images up to about 1 megapixel: it takes two passes and longer, and the bigger the jump, the more of the detail is invented.
 Q: Why can I not choose 8x, or 4x, for my image?
 A: The result is limited to 67,108,864 pixels, about 67 megapixels. The form reads your image's size and greys out any size whose result would pass that, with the largest size that fits; the server checks again before the GPU runs, and a refused request spends no AI job. If 8x is not in the list at all, it is not switched on yet.
 Q: Which model is right for drawings?

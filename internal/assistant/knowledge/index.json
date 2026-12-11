@@ -2409,7 +2409,7 @@
    "make small image bigger",
    "upscale image 8x"
   ],
-  "tokens": 2834
+  "tokens": 2848
  },
  "tools/ai-video-restoration": {
   "title": "AI Video Restoration",
