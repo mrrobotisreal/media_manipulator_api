@@ -30,6 +30,11 @@ func TestPhotoOpsSchemaAcceptsAndRefuses(t *testing.T) {
 		"add text":       `[{"op":"add_text","text":"Lake Bled, 2026","family":"Playfair Display","bold":true,"size":0.05,"fill":"#FFFFFF","position":"bottom_right","shadow":true}]`,
 		"add text min":   `[{"op":"add_text","text":"Hello"}]`,
 		"update content": `[{"op":"update_content","layerId":"text1","text":"New line","rotate":-8,"blend":"screen","opacity":0.7}]`,
+		// MM222: shape layers.
+		"add rect":        `[{"op":"add_shape","shape":"rect","position":"top_left","w":0.3,"h":0.12,"fill":"#FFCC00","fillOpacity":0.6,"radius":0.25,"stroke":"#000000","strokeWidth":0.004,"dash":"dash"}]`,
+		"add line arrows": `[{"op":"add_shape","shape":"line","arrow":"both","rotate":-30,"stroke":"#ff0000"}]`,
+		"add ellipse min": `[{"op":"add_shape","shape":"ellipse"}]`,
+		"update shape":    `[{"op":"update_content","layerId":"shape1","fill":"#00ff00","stroke":"#ffffff","strokeWidth":0.01,"arrow":"end"}]`,
 	}
 	for name, ops := range good {
 		if err := v.Validate("photo", json.RawMessage(ops)); err != nil {
@@ -59,6 +64,12 @@ func TestPhotoOpsSchemaAcceptsAndRefuses(t *testing.T) {
 		"add_image":         `[{"op":"add_image","url":"https://example.com/logo.png"}]`,
 		"update no fields":  `[{"op":"update_content","layerId":"text1"}]`,
 		"adjust blend text": `[{"op":"update_content","layerId":"text1","blend":"luminosity"}]`,
+		"shape polygon":     `[{"op":"add_shape","shape":"polygon"}]`,
+		"shape no kind":     `[{"op":"add_shape","fill":"#ffffff"}]`,
+		"shape thick":       `[{"op":"add_shape","shape":"rect","strokeWidth":0.2}]`,
+		"shape bad arrow":   `[{"op":"add_shape","shape":"line","arrow":"start"}]`,
+		"shape bad dash":    `[{"op":"add_shape","shape":"rect","dash":"wavy"}]`,
+		"shape points":      `[{"op":"add_shape","shape":"line","points":[{"x":0,"y":0},{"x":1,"y":1}]}]`,
 	}
 	for name, ops := range bad {
 		if err := v.Validate("photo", json.RawMessage(ops)); err == nil {

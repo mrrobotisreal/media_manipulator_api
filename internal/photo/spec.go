@@ -18,7 +18,9 @@ func pt(dx, dy float64) objNode {
 func corner() objNode { return obj(f("x", num(-1, 1, 0)), f("y", num(-1, 1, 0))) }
 
 var docSpec = obj(
-	f("version", fixedNum(1)),
+	// 1: masks in the geometry-corrected frame; 2 (MM143): masks in source space. Emitted as given
+	// (Sanitize already refused any other value); nothing converts on the server.
+	f("version", versionNode{}),
 	f("source", sourceSpec),
 	f("heals", arrNode{item: healSpec, max: maxHeals, post: uniqueIDs}),
 	f("masks", namedMasks{}),
@@ -130,7 +132,17 @@ func (layerMask) clean(v any, present bool, path string, c *ctx) (any, bool, *Va
 	return maskSpec.clean(v, true, path, c)
 }
 
-// fixedNum always emits v (version, orientation).
+// versionNode emits the document's version (1 or 2, checked by Sanitize before the walk).
+type versionNode struct{}
+
+func (versionNode) clean(v any, _ bool, path string, _ *ctx) (any, bool, *ValidationError) {
+	if f, ok := v.(float64); ok && (f == 1 || f == 2) {
+		return f, false, nil
+	}
+	return nil, false, fail(CodeUnsupportedVersion, path, "unsupported version %v (only 1 or 2)", v)
+}
+
+// fixedNum always emits v (orientation).
 type fixedNum float64
 
 func (n fixedNum) clean(_ any, _ bool, _ string, _ *ctx) (any, bool, *ValidationError) {

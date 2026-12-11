@@ -4,8 +4,9 @@ package photo
 // §5.6, §6.2-§6.3). A content layer sits in doc.layers beside the adjustment
 // layers; it carries `kind` (never `type`) and, for text, the glyph outlines
 // the browser shaped once (`shaped`). This file is the Go mirror of
-// contentLayerSchema / textParamsSchema / shapedTextSchema in the UI's
-// lib/photo/photoTypes.ts: same defaults, same clamps, same caps.
+// contentLayerSchema / textParamsSchema / shapedTextSchema / shapeParamsSchema
+// (MM222) in the UI's lib/photo/photoTypes.ts: same defaults, same clamps,
+// same caps.
 
 import (
 	"encoding/json"
@@ -69,7 +70,7 @@ func textFamily(name string) (bold, ok bool) {
 var contentBlendEnum = enumNode{vals: []string{"normal", "multiply", "screen", "overlay"}, def: "normal"}
 
 // contentParams: one params spec per content kind.
-var contentParams = map[string]node{"text": textParamsSpec}
+var contentParams = map[string]node{"text": textParamsSpec, "shape": shapeParamsSpec}
 
 // cleanContentLayer cleans one layer that has a `kind` key.
 func cleanContentLayer(m map[string]any, path string, c *ctx) (any, bool, *ValidationError) {
@@ -93,10 +94,51 @@ func cleanContentLayer(m map[string]any, path string, c *ctx) (any, bool, *Valid
 		f("box", obj(f("x", num(-1, 2, 0.5)), f("y", num(-1, 2, 0.5)), f("w", num(0.001, 4, 0.6)), f("h", num(0.001, 4, 0.12)), f("rotate", num(-180, 180, 0)))),
 		f("lock", optNode{boolNode{}}),
 		f("params", params),
-		f("shaped", nullNode{shapedNode{}}),
 	)
+	if k == "text" {
+		spec.fields = append(spec.fields, f("shaped", nullNode{shapedNode{}}))
+	}
 	return spec.clean(m, true, path, c)
 }
+
+// ---- ShapeParams (MM222, design §7.1; == photoTypes.ts shapeParamsSchema) ----
+
+// Shape caps (== photoTypes.ts SHAPE_MAX_POINTS, SHAPE_MAX_STROKE).
+const (
+	shapeMaxPoints = 256
+	shapeMaxStroke = 0.05
+)
+
+// shapeParamsSpec: the outline is computed from these params (shapePath.ts and
+// its port in photo_render.py), never stored. Points and gradient ends are
+// box-local fractions; the stroke width is in H units.
+var shapeParamsSpec = obj(
+	f("shape", enumNode{vals: []string{"rect", "ellipse", "line", "polygon"}, def: "rect"}),
+	f("fill", nullNode{obj(
+		f("color", colorNode{def: "#ffffff"}), f("alpha", num(0, 1, 1)),
+		f("gradient", nullNode{obj(f("color", colorNode{def: "#000000"}), f("alpha", num(0, 1, 1)), f("from", pt(0.5, 0)), f("to", pt(0.5, 1)))}),
+	)}),
+	f("stroke", nullNode{obj(
+		f("color", colorNode{def: "#000000"}), f("alpha", num(0, 1, 1)), f("width", num(0, shapeMaxStroke, 0.005)),
+		f("dash", enumNode{vals: []string{"solid", "dash", "dot"}, def: "solid"}),
+	)}),
+	f("radius", optNode{num(0, 0.5, 0)}),
+	f("points", optNode{arrNode{item: obj(f("x", num(0, 1, 0)), f("y", num(0, 1, 0))), max: shapeMaxPoints}}),
+	f("arrow", optNode{enumNode{vals: []string{"none", "end", "both"}, def: "none"}}),
+).withPost(func(m map[string]any, path string, _ *ctx) *ValidationError {
+	pts, has := m["points"].([]any)
+	switch m["shape"] {
+	case "polygon":
+		if len(pts) < 3 {
+			return fail(CodeInvalidDoc, path+"/points", "a polygon needs 3..%d points", shapeMaxPoints)
+		}
+	case "line":
+		if has && len(pts) != 2 {
+			return fail(CodeInvalidDoc, path+"/points", "a line has exactly 2 points")
+		}
+	}
+	return nil
+})
 
 // ---- TextParams (design §6.3) ----
 
