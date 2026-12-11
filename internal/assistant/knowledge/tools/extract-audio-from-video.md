@@ -56,7 +56,7 @@ A: The server probes the file first and stops with the message that there is not
 Q: My video has two audio tracks; which one do I get?
 A: The first one in the container, stream 0:a:0. There is no track picker yet. If the one you need is second, remux or re-export the video with that track first.
 Q: Is extracting audio free, and how long a video can I upload?
-A: Yes. Daily limits and file caps depend on the plan; quote them only from the live plan block. Current limits are listed on the pricing page.
+A: Yes. Each extraction is one everyday job. Your plan sets how many you can run a day and how large and how long each video may be; a free account raises all three over a guest, and Premium and Pro raise them again. The pricing page lists the current limits.
 
 ## Search keywords
 
