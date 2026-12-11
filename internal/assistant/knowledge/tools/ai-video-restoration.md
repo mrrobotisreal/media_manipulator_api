@@ -13,18 +13,19 @@ Upscale and restore a short video snippet with up to six AI models — Real-ESRG
 
 ## Details
 
-Video restoration models disagree with each other. A GAN upscaler such as Real-ESRGAN gives you crisp single frames that can shimmer in motion; a video transformer such as VRT keeps the sequence stable but may soften detail. The only honest way to choose is to run the same footage through all of them and look. This page does exactly that on a snippet of up to 15 seconds: it extracts the frames, runs your choice of six models on our own GPU, stitches each result back into an MP4 at the source frame rate with the original audio, and packages everything, including the untouched snippet, into one archive for side-by-side comparison. Every number below comes from the pipeline as it runs today.
+Video restoration models disagree with each other. A GAN upscaler such as Real-ESRGAN gives you crisp single frames that can shimmer in motion; a video transformer such as VRT keeps the sequence stable but may soften detail. The only honest way to choose is to run the same footage through all of them and look. This page does exactly that on a short snippet: it extracts the frames, runs your choice of six models on our own GPU, stitches each result back into an MP4 at the source frame rate with the original audio, and packages everything, including the untouched snippet, into one archive for side-by-side comparison. Once you know which model suits your footage, the Long video mode on paid plans runs that one model over minutes of the same video. The clip length for your plan is in the limits line at the top of this page.
 ### What it does
-- Trims the snippet you select (0.5 to 15 seconds, at most 450 frames at your frame rate) frame-accurately with its audio.
+- Trims the snippet you select, from half a second up to your plan’s clip length (the frame cap is checked against your real frame rate), frame-accurately with its audio.
 - Runs any combination of Real-ESRGAN, SwinIR, HAT, BasicVSR++, RVRT and VRT; the first three enhance frame by frame, the last three restore the sequence as a whole.
 - Chooses 4x for sources at or below 540p and 2x above that, since every model runs its native 4x network and the 2x result is a Lanczos downscale at stitch time.
 - Stitches each result with libx264 at CRF 16 at the exact source frame-rate fraction and re-attaches the audio.
 - Packages original/clip.mp4, one folder per model, optional enhanced PNG frames for the frame-by-frame models, manifest.json and README.txt into one tar.gz.
 - Carries on when a model fails: its folder gets FAILED.txt, the manifest records the reason, and every other result is still delivered.
+- In Long video mode (paid plans), runs one model, Real-ESRGAN or BasicVSR++, over minutes of video in parts, then joins the parts and the audio back into one MP4.
 ### How to use it
 1. Upload a video: Up to 1920 x 1080; long sources are fine because only the snippet is processed.
-2. Select a snippet: Drag the handles to pick up to 15 seconds; 10 seconds or less is recommended and the picker warns above that.
-3. Choose models and whether to include frames: Any of the six; the picker shows a per-model time estimate from the server published seconds-per-frame figures.
+2. Choose Compare or Long video, then select a stretch: Compare runs several models on a short clip; Long video (paid plans) runs one model on a much longer stretch. The handles stop at your plan’s limit, and a shorter snippet compares just as well.
+3. Choose models and check the cost: Any of the six (one in Long video); the picker shows a time estimate from the server’s published seconds-per-frame figures, and the line under Start says how many AI jobs the run uses and how many you have left today.
 4. Watch the stages: Download, probe, extract clip, extract frames, then each model from fastest to slowest, then packaging.
 5. Compare and download: Play each model MP4 next to the original in the viewer, then fetch the archive while its 6 hour link lasts.
 ### Supported formats
@@ -34,26 +35,27 @@ Video restoration models disagree with each other. A GAN upscaler such as Real-E
 - A failed model never sinks the job — its folder contains FAILED.txt and the other results still download.
 - Download links stay valid for 6 hours; the archive can be large when enhanced frames are included.
 ### Technical details
-- The reference clip is cut with ffmpeg -ss START -i source -t WINDOW -c:v libx264 -crf 10 -preset medium -pix_fmt yuv420p -c:a aac, then frames are extracted with -vsync 0 into numbered PNGs; if the count exceeds 450 the surplus frames are dropped.
+- The reference clip is cut with ffmpeg -ss START -i source -t WINDOW -c:v libx264 -crf 10 -preset medium -pix_fmt yuv420p -c:a aac, then frames are extracted with -vsync 0 into numbered PNGs; if the count exceeds the frame cap the surplus frames are dropped.
 - Real-ESRGAN runs realesrgan-ncnn-vulkan with the realesrgan-x4plus model, scale 4 and 256 px tiles. SwinIR uses the 003_realSR_BSRGAN SwinIR-L x4 GAN weights and HAT uses Real_HAT_GAN_SRx4, both through tiled inference (320 px tiles, 32 px overlap) so 1080p frames fit in memory.
 - BasicVSR++ runs the REDS4 c64n7 generator through mmagic in windows of 16 frames; RVRT (001_RVRT_videosr_bi_REDS_30frames) and VRT (001_VRT_videosr_bi_REDS_6frames) run through their KAIR test scripts with temporal tiles of 30 and 12 frames and 128 x 128 spatial tiles.
 - Stitching is uniform: ffmpeg -framerate FPS_FRACTION -i frames/%06d.png [-i clip.mp4 -map 0:v -map 1:a -c:a aac] [-vf scale=iw/2:ih/2:flags=lanczos] -c:v libx264 -crf 16 -preset slow -pix_fmt yuv420p -movflags +faststart -shortest. The frame-rate fraction, for example 30000/1001, is taken verbatim from ffprobe so the audio stays in sync.
 - Models run in a fixed order, Real-ESRGAN, BasicVSR++, SwinIR, RVRT, HAT, VRT, under a GPU scheduler lease with VRAM budgets of 3, 11, 9, 12, 10 and 14 GB respectively, one restoration job at a time server-wide and a 75 minute timeout per model.
 - The published per-frame estimates the picker multiplies by your frame count are 0.8 s (Real-ESRGAN), 1.0 s (BasicVSR++), 3.0 s (RVRT), 3.5 s (SwinIR), 5.0 s (HAT) and 7.0 s (VRT); they are server-side defaults that can change, not measurements of your clip.
 - Explicit 4x is refused for sources taller than 1080p because the output would exceed 4K; auto mode picks 2x for 541p to 1080p and 4x at or below 540p. Included frames are the native 4x PNGs even on the 2x path, so a 1080p source yields 7680 x 4320 frames.
+- A run longer than one part is cut with a key frame at every part boundary, split losslessly with the segment muxer (-c copy), and processed part by part: each part’s frames are extracted, run through the model under its own GPU lease and timeout, encoded, and deleted before the next part, then the parts are joined with the concat demuxer and the clip’s audio is added. Enhanced PNG frames are only kept for a one-part run. Long video runs have their own queue, so they never stop a comparison from starting.
 ### When not to use it
-Do not use this page to restore a whole film; it is a comparison tool capped at 15 seconds and 450 frames, and the archive for even that can be gigabytes. Do not expect it to invent what was never recorded: severe motion blur, extreme compression blocking and very dark footage improve but do not become pristine. Sources above 1920 x 1080 are refused, because restoration targets low-resolution material and 2x of 1080p is already 4K. If your clip only needs a smaller file, a format change or a cut, the compressor, converter and trimmer do that in seconds without a GPU.
+Do not use this page to restore a whole film; comparisons are short clips and Long video covers minutes, not hours, and even a short archive can be gigabytes. Do not expect it to invent what was never recorded: severe motion blur, extreme compression blocking and very dark footage improve but do not become pristine. Sources above 1920 x 1080 are refused, because restoration targets low-resolution material and 2x of 1080p is already 4K. If your clip only needs a smaller file, a format change or a cut, the compressor, converter and trimmer do that in seconds without a GPU.
 ### Use cases
 - Old family videos: See which model recovers faces and fabric on a 480p tape transfer before restoring the whole reel.
 - Archive footage: Test 4x on 360p and 480p material and judge the 4K-class output on your own monitor.
-- Model selection before a long render: Pick the model for an hours-long job from a representative 10 second test.
+- Model selection before a long run: Pick the model from a short comparison, then restore minutes of the same video with it in Long video mode.
 - Compressed downloads: Compare GAN sharpening with transformer stability on blocky social media exports.
 - Temporal stability checks: Play the per-model MP4s side by side to spot shimmer and flicker that still frames hide.
 ### FAQ
 Q: Which AI video upscaling model is best?
 A: It depends on the footage, which is why this tool exists. GAN upscalers like Real-ESRGAN and HAT produce crisp frames that can shimmer in motion; sequence models like BasicVSR++, RVRT and VRT use neighbouring frames for stability and can look softer. Run your own snippet through them and judge in motion.
-Q: Why is the clip limited to 15 seconds and 450 frames?
-A: Restoration is expensive per frame: the published estimate for VRT alone is 7 seconds a frame at 4x. The frame cap is checked against your real frame rate, so a 60 fps source is limited to 7.5 seconds. A short snippet is enough to judge quality before a longer restoration elsewhere.
+Q: Why is the comparison clip short, and can I restore a whole video?
+A: Restoration is expensive per frame: the published estimate for VRT alone is 7 seconds a frame at 4x, and a comparison runs up to six models one after another. The frame cap is checked against your real frame rate, so a 60 fps source gets half the seconds of a 30 fps one. To restore minutes of video, use Long video mode on a paid plan: one model, Real-ESRGAN or BasicVSR++, over the whole stretch. The pricing page lists the lengths for each plan.
 Q: How does the 2x versus 4x choice work?
 A: Auto picks 4x for sources at or below 540p and 2x above that. Every model runs its native 4x network regardless; on the 2x path the stitch halves the frames with a Lanczos filter. Explicit 4x is refused above 1080p because the output would exceed 4K.
 Q: Does the restored video keep my audio and frame rate?
@@ -64,8 +66,8 @@ Q: What happens if one model fails or times out?
 A: The job continues. That model folder holds FAILED.txt with the reason, manifest.json records it, and every other selected model still ships in the archive. Only when all selected models fail does the job fail.
 Q: How long does a restoration run take?
 A: Frames times the per-model estimate, summed over the models you picked, since they run one after another: 0.8, 1.0, 3.0, 3.5, 5.0 and 7.0 seconds per frame for Real-ESRGAN, BasicVSR++, RVRT, SwinIR, HAT and VRT. A 300 frame clip through all six is roughly 100 minutes; through Real-ESRGAN alone about 4.
-Q: How many restorations can I run, and does it cost an AI job?
-A: Daily limits and file caps depend on the plan; quote them only from the live plan block. A job that fails outright is refunded. See the pricing page for the live numbers.
+Q: How many AI jobs does a restoration cost?
+A: One AI job per started stretch of the clip, whatever the number of models; the stretch is in the limits line and the exact cost is shown under Start before you begin. A run that needs more AI jobs than you have left today does not start, and nothing is counted. A job that fails outright gives every AI job back. Starts are also limited to 2 an hour per session. The pricing page has each plan’s daily AI jobs.
 
 ## Search keywords
 

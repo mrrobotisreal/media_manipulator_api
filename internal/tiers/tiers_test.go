@@ -215,8 +215,10 @@ func TestProRow(t *testing.T) {
 		pro.VoicesSaved, pro.VoicesMaxSeconds, pro.VoicesConvert, pro.VoicesConvertMaxSeconds
 	// MM120: Pro's Darkroom formats add AV1, ProRes, FLAC and 24-bit PCM.
 	same.StudioFormats = pro.StudioFormats
+	// MM236: Pro restores long videos of 10 minutes against Premium's 5.
+	same.RestoreLongSeconds = pro.RestoreLongSeconds
 	if pro != same {
-		t.Fatalf("pro must equal premium apart from ops/ai/exports, the Motion, summary, voices and Darkroom format rows:\n pro     %+v\n premium %+v", pro, premium)
+		t.Fatalf("pro must equal premium apart from ops/ai/exports, the Motion, summary, voices, Darkroom format and long-restore rows:\n pro     %+v\n premium %+v", pro, premium)
 	}
 	if !pro.PriorityGPU || !pro.AdsRemoved || pro.RateLimitExempt {
 		t.Fatalf("pro flags wrong: %+v", pro)
@@ -339,12 +341,18 @@ func TestPublishedMatrix(t *testing.T) {
 		want[tier] = l
 	}
 
-	// MM236 restoration row: with no TIER_*_RESTORE_* set, every plan keeps the
-	// pre-MM236 comparison clip (RESTORE_MAX_CLIP_SECONDS, 15) and none has the
-	// long mode.
-	for tier := range want {
+	// MM236 restoration row (confirmed by Mitch 2026-12-11): anonymous keeps
+	// the pre-MM236 comparison clip (RESTORE_MAX_CLIP_SECONDS, 15), every
+	// account compares 30 s, and Premium and Pro restore long videos of 5 and
+	// 10 minutes.
+	for tier, row := range map[Tier][2]int{
+		TierAnonymous: {15, 0},
+		TierFree:      {30, 0},
+		TierPremium:   {30, 300},
+		TierPro:       {30, 600},
+	} {
 		l := want[tier]
-		l.RestoreClipSeconds = 15
+		l.RestoreClipSeconds, l.RestoreLongSeconds = row[0], row[1]
 		want[tier] = l
 	}
 
