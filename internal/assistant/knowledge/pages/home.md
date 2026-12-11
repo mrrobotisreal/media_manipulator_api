@@ -33,10 +33,11 @@ AI tools. <removeBg>Remove the background</removeBg> from a photo, restore and u
 Editors. When one conversion is not enough, <darkroom>Darkroom</darkroom> is a multi-track video editor and <motion>Motion</motion> animates SVG artwork on a keyframe timeline, and <aperture>Aperture</aperture> edits photos with adjustment layers and masks. All three run in your browser, and signing in keeps your projects with your account.
 What we don't do
 The things we leave out on purpose
-No third-party AI. Your files are never sent to an outside AI provider. Transcription, background removal, upscaling and every other AI tool run on our own GPU server.
+No third-party AI on your files. Transcription, background removal, upscaling and every other AI tool run on our own GPU server, and your files are never sent to an outside AI provider.
 No watermarks on your files. Converted images, videos, audio and documents come back without a logo or a mark. The one exception is synthetic speech from the voice tools, which carries an inaudible marker that identifies it as AI-generated.
 No account needed for most tools. Conversion, compression, trimming and metadata removal work without signing up. A free account adds a larger daily allowance, saved projects and control over how long your files are kept.
 No files kept longer than you choose. Files are kept 24 hours for guests; with a free account you choose 24 hours to 2 years, and you can delete any file sooner from your account.
+Medi, the assistant, is the exception: what you ask it goes through OpenRouter to Anthropic's Claude, only to answer you or make your edit, with just what that needs, such as a short project summary or a small preview. It never carries your original files, your account's name or email, or your IP address, and it is not used to train models. An AI app you connect yourself sees the Darkroom project you have open, under that app's own terms. What happens to your file
 Who makes this
 Built by one engineer, operated by CreaTV Ltd.
 Media Manipulator is designed, built and run by Mitchell Wintrow, a senior software engineer in Colorado, and operated by CreaTV Ltd. Read <linkAbout>more about the project and its founder</linkAbout>, or <linkContact>get in touch</linkContact> with a question or a bug report.
