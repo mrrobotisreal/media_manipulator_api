@@ -26,6 +26,36 @@
   ],
   "tokens": 1124
  },
+ "editors/photo/compose-shapes": {
+  "title": "Aperture Compose mode: shapes (rectangles, ellipses, lines and arrows, polygons)",
+  "kind": "editor",
+  "keywords": [
+   "shape",
+   "shapes",
+   "rectangle",
+   "box",
+   "rounded rectangle",
+   "pill",
+   "ellipse",
+   "circle",
+   "highlight",
+   "line",
+   "arrow",
+   "pointer",
+   "polygon",
+   "star",
+   "frame",
+   "border",
+   "outline",
+   "dashed",
+   "dotted",
+   "gradient",
+   "box behind text",
+   "callout",
+   "annotate"
+  ],
+  "tokens": 981
+ },
  "editors/photo/compose-text": {
   "title": "Aperture Compose mode: text layers on a photo",
   "kind": "editor",
@@ -61,7 +91,7 @@
    "collage",
    "psd text"
   ],
-  "tokens": 1684
+  "tokens": 1698
  },
  "editors/photo/detail": {
   "title": "Aperture detail: sharpen, noise, blur, clarity, texture, dehaze, vignette, grain",
