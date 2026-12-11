@@ -19,7 +19,8 @@ import (
 // (AI_DEMUCS_6S_ENABLED), so the vocal remover shows "6" only when /upload
 // would run it, (MM200, "speakers") whether transcription accepts speaker
 // labels (TRANSCRIBE_SPEAKERS_ENABLED), so the option shows only when /upload
-// would run it, (MM209) whether the AI app connector is open to everyone, and
+// would run it, (MM209) whether the AI app connector is open to everyone,
+// (MM207) whether the AI voice tools are switched on (VOICES_ENABLED), and
 // (MM195) whether the AI upscaler offers 8x (AI_UPSCALE_8X_ENABLED), how each
 // model makes it, and the upscale result limit (AI_UPSCALE_MAX_OUTPUT_PIXELS),
 // so the form shows 8x only when /upload would run it and disables a size the
@@ -44,6 +45,12 @@ type Features struct {
 	// can connect an AI app, so the pricing page shows its daily row and
 	// Darkroom its "Connect an AI app" panel. False while operators only.
 	Connector bool `json:"connector"`
+	// Voices is VOICES_ENABLED with a VOICES_URL (MM207), the same switch the
+	// voices handler checks before it calls mm-voices: the voice cloning,
+	// designer and converter tools can run. It is the configuration, not the
+	// service's live health (capabilities reports that per caller), so the
+	// /voices page can lead with the tools only while they are switched on.
+	Voices bool `json:"voices"`
 	// Upscale8x is AI_UPSCALE_8X_ENABLED (MM195): the AI upscaler accepts
 	// upscaleScale 8, so the form offers 8x.
 	Upscale8x bool `json:"upscale8x"`

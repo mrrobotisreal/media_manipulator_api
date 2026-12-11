@@ -12,6 +12,7 @@ import (
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/connector"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/handlers"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/limits"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/metrics"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/middleware"
@@ -53,10 +54,10 @@ func TestFeaturesRouteReportsBothSwitchStates(t *testing.T) {
 		reviews, feedback bool
 		want              string
 	}{
-		{false, false, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
-		{false, true, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
-		{true, false, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false,"connector":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
-		{true, true, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false,"connector":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
+		{false, false, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
+		{false, true, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
+		{true, false, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
+		{true, true, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
 	}
 	for _, tc := range cases {
 		cfg := config.Load()
@@ -103,7 +104,7 @@ func TestFeaturesRouteNeedsNoAuth(t *testing.T) {
 		"signed in":     {"Authorization": "Bearer good"},
 	} {
 		w := getFeatures(r, h)
-		if w.Code != http.StatusOK || w.Body.String() != `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}` {
+		if w.Code != http.StatusOK || w.Body.String() != `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}` {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 		if w.Header().Get("Set-Cookie") != "" {
@@ -136,7 +137,7 @@ func TestPublicFeaturesNilHandlersAreOff(t *testing.T) {
 	prevH, prevF := reviewHandler, feedbackHandler
 	t.Cleanup(func() { reviewHandler, feedbackHandler = prevH, prevF })
 	reviewHandler, feedbackHandler = nil, nil
-	if f := publicFeatures(nil); f.Reviews || f.Feedback || f.Stems6 || f.Speakers {
+	if f := publicFeatures(nil); f.Reviews || f.Feedback || f.Stems6 || f.Speakers || f.Voices {
 		t.Fatalf("nil handlers = %+v", f)
 	}
 }
@@ -159,6 +160,36 @@ func TestFeaturesConnectorFollowsTheSwitch(t *testing.T) {
 	cfg.Connector.Public = false
 	if publicFeatures(cfg).Connector {
 		t.Fatal("operators-only must report connector: false")
+	}
+}
+
+// MM207: features.voices is VOICES_ENABLED with a VOICES_URL, read from the
+// voices handler main builds (the same switch it checks before calling
+// mm-voices); no handler, the switch off or no URL all report false.
+func TestFeaturesVoicesFollowsTheSwitch(t *testing.T) {
+	prev := voicesHandler
+	t.Cleanup(func() { voicesHandler = prev })
+	log := slog.New(slog.DiscardHandler)
+	build := func(enabled bool, url string) *handlers.VoicesHandler {
+		cfg := config.Load()
+		cfg.Voices.Enabled, cfg.Voices.URL = enabled, url
+		return newVoicesHandler(cfg, tiers.New(cfg), services.NewJobManager(), nil, &telemetry.Store{}, nil, nil, nil, log)
+	}
+	voicesHandler = nil
+	if publicFeatures(config.Load()).Voices {
+		t.Fatal("voices reported on with no handler")
+	}
+	voicesHandler = build(false, "http://127.0.0.1:8791")
+	if publicFeatures(config.Load()).Voices {
+		t.Fatal("VOICES_ENABLED=false must report voices: false")
+	}
+	voicesHandler = build(true, "")
+	if publicFeatures(config.Load()).Voices {
+		t.Fatal("no VOICES_URL must report voices: false")
+	}
+	voicesHandler = build(true, "http://127.0.0.1:8791")
+	if !publicFeatures(config.Load()).Voices {
+		t.Fatal("VOICES_ENABLED with a URL must report voices: true")
 	}
 }
 

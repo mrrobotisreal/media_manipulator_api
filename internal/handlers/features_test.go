@@ -27,12 +27,13 @@ func TestFeatures_ReportsBothSwitchStates(t *testing.T) {
 		in   Features
 		want string
 	}{
-		{Features{}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
-		{Features{Feedback: true}, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
-		{Features{Reviews: true}, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false,"connector":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
-		{Features{Reviews: true, Feedback: true}, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false,"connector":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
-		{Features{Speakers: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":true,"connector":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
-		{Features{Connector: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":true,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
+		{Features{}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
+		{Features{Feedback: true}, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
+		{Features{Reviews: true}, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
+		{Features{Reviews: true, Feedback: true}, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
+		{Features{Speakers: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":true,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
+		{Features{Connector: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":true,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
+		{Features{Voices: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":true,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
 	}
 	for _, tc := range cases {
 		w := featuresGet(t, tc.in)
@@ -64,7 +65,7 @@ func TestFeatures_CacheHeader(t *testing.T) {
 // limit. The methods are omitted while 8x is off.
 func TestFeatures_ReportsUpscale(t *testing.T) {
 	w := featuresGet(t, Features{Upscale8x: true, Upscale8xMethod: map[string]string{"realesrgan-x4plus": "x4x4half"}, UpscaleMaxOutputPixels: 67108864})
-	want := `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"upscale8x":true,"upscale8xMethod":{"realesrgan-x4plus":"x4x4half"},"upscaleMaxOutputPixels":67108864}`
+	want := `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":true,"upscale8xMethod":{"realesrgan-x4plus":"x4x4half"},"upscaleMaxOutputPixels":67108864}`
 	if w.Body.String() != want {
 		t.Fatalf("body %s, want %s", w.Body.String(), want)
 	}

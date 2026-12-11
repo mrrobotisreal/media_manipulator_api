@@ -308,6 +308,13 @@ type voicesLimitsBody struct {
 	TextMaxChars            int  `json:"textMaxChars"`
 }
 
+// Enabled reports the VOICES_ENABLED switch (with a service URL), the same
+// check Capabilities makes before it asks mm-voices for its health. GET
+// /api/features reports it as voices (MM207). A nil handler (tests) is off.
+func (h *VoicesHandler) Enabled() bool {
+	return h != nil && h.backend != nil && h.backend.Enabled()
+}
+
 // Capabilities answers 200 always, also when the service is down or the
 // feature is off (enabled:false), so the UI can render its state.
 func (h *VoicesHandler) Capabilities(c *gin.Context) {

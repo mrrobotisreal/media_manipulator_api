@@ -13,7 +13,8 @@ import (
 // nothing. Stems6 (MM201) is the same cfg value /upload checks before it
 // accepts a six-stem split, and Speakers (MM200) is TRANSCRIBE_SPEAKERS_ENABLED,
 // the same cfg value /upload checks before it accepts speaker labels; nil cfg
-// reports off for both.
+// reports off for both. Voices (MM207) is the voices handler's own switch;
+// nil (tests) reports off.
 func publicFeatures(cfg *config.Config) handlers.Features {
 	return handlers.Features{
 		Reviews:  reviewHandler.Enabled(),
@@ -22,6 +23,8 @@ func publicFeatures(cfg *config.Config) handlers.Features {
 		Speakers: cfg != nil && cfg.TranscribeSpeakersEnabled,
 		// MM209: open to everyone only when the connector actually mounted.
 		Connector: cfg != nil && cfg.Connector.Public && connectorServer != nil,
+		// MM207: VOICES_ENABLED with a URL, read from the handler main mounts.
+		Voices: voicesHandler.Enabled(),
 		// MM195: the same cfg values /upload checks for an upscale.
 		Upscale8x:              cfg != nil && cfg.AIUpscale8xEnabled,
 		Upscale8xMethod:        upscale8xMethods(cfg),
