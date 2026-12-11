@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,11 +18,13 @@ var canonicalDocs = []string{
 	"blank", "clamped", "curves-s", "defaults", "detail-all", "geometry-perspective",
 	"geometry-rotate-crop", "heal-base-refs", "heal-two-bases", "hsl-grey-except-red", "layer-groups", "levels-channels",
 	"masks-all-kinds", "masks-named", "rung1-all-layers", "unknown-fields",
-	"text-layers", // MM221
+	"text-layers",        // MM221
+	"shape-layers",       // MM222
+	"masks-source-space", // MM143: version 2 (masks in source space)
 }
 
 // inputPairs: non-canonical input -> the canonical fixture it must produce.
-var inputPairs = map[string]string{"minimal": "blank", "defaults": "defaults", "clamp": "clamped", "text-layers": "text-layers"}
+var inputPairs = map[string]string{"minimal": "blank", "defaults": "defaults", "clamp": "clamped", "text-layers": "text-layers", "shape-layers": "shape-layers"}
 
 var invalidDocs = map[string]string{
 	"invalid-version":       CodeUnsupportedVersion,
@@ -30,6 +33,7 @@ var invalidDocs = map[string]string{
 	"oversize-brush":        CodeBrushTooLarge,
 	"invalid-content-kind":  CodeUnknownContentKind, // MM221
 	"invalid-kind-and-type": CodeInvalidDoc,         // MM221
+	"invalid-shape-points":  CodeInvalidDoc,         // MM222: a two-point polygon
 }
 
 func read(t *testing.T, rel string) []byte {
@@ -161,6 +165,8 @@ func TestPhotoSanitizeRefusals(t *testing.T) {
 	}{
 		{"missing version", `{"source":{"width":1,"height":1}}`, CodeUnsupportedVersion, Limits{}},
 		{"version string", `{"version":"1","source":{"width":1,"height":1}}`, CodeUnsupportedVersion, Limits{}},
+		{"version 3", `{"version":3,"source":{"width":1,"height":1}}`, CodeUnsupportedVersion, Limits{}},
+		{"version 1.5", `{"version":1.5,"source":{"width":1,"height":1}}`, CodeUnsupportedVersion, Limits{}},
 		{"not object", `[1]`, CodeInvalidJSON, Limits{}},
 		{"bad json", `{`, CodeInvalidJSON, Limits{}},
 		{"duplicate key", `{"version":1,"version":1}`, CodeInvalidJSON, Limits{}},
@@ -289,4 +295,14 @@ func TestPhotoLayerGroup(t *testing.T) {
 		t.Fatal("group must be absent when unset")
 	}
 	wantCode(t, `{`+src+`,"layers":[{"id":"a","type":"invert","group":null}]}`, Limits{}, CodeInvalidDoc)
+}
+
+// MM143: version 2 (masks in source space) is accepted and emitted as given; version 1 stays 1.
+func TestPhotoSanitizeVersionKept(t *testing.T) {
+	for _, v := range []float64{1, 2} {
+		m := sanitize(t, fmt.Sprintf(`{"version":%v,"source":{"width":1,"height":1}}`, v))
+		if m["version"] != v {
+			t.Fatalf("version %v emitted as %v", v, m["version"])
+		}
+	}
 }

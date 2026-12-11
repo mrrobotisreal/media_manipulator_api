@@ -349,7 +349,7 @@ func (h *PhotoHandler) writeDocError(c *gin.Context, code string, err error) {
 }
 
 // contentWithinPlan enforces photoContentLayers (MM221): a doc with more
-// content (text) layers than the caller's plan allows is 403
+// content (text and shape) layers than the caller's plan allows is 403
 // photo_content_limit {limit, used, upgradePath}. The sanitizer's hard
 // ceiling (photo.MaxContentLayers) has already applied.
 func (h *PhotoHandler) contentWithinPlan(c *gin.Context, used int) bool {
@@ -366,7 +366,7 @@ func (h *PhotoHandler) contentWithinPlan(c *gin.Context, used int) bool {
 		return true
 	}
 	c.JSON(http.StatusForbidden, gin.H{
-		"error": "photo_content_limit", "message": "This photo has more text layers than your plan allows.",
+		"error": "photo_content_limit", "message": "This photo has more text and shape layers than your plan allows.",
 		"limit": limit, "used": used, "upgradePath": vectorUpgradePath(tier),
 	})
 	return false

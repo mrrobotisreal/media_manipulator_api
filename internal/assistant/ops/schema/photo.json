@@ -1533,6 +1533,15 @@
           "background": {
             "type": "boolean"
           },
+          "stroke": {
+            "$ref": "#/$defs/hex_color"
+          },
+          "strokeWidth": {
+            "$ref": "#/$defs/shape_stroke_width"
+          },
+          "arrow": {
+            "$ref": "#/$defs/shape_arrow"
+          },
           "opacity": {
             "$ref": "#/$defs/unit"
           },
@@ -1604,6 +1613,21 @@
           },
           {
             "required": [
+              "stroke"
+            ]
+          },
+          {
+            "required": [
+              "strokeWidth"
+            ]
+          },
+          {
+            "required": [
+              "arrow"
+            ]
+          },
+          {
+            "required": [
               "opacity"
             ]
           },
@@ -1623,6 +1647,72 @@
             ]
           }
         ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "add_shape"
+          },
+          "reason": {
+            "$ref": "#/$defs/reason"
+          },
+          "shape": {
+            "$ref": "#/$defs/shape_kind"
+          },
+          "position": {
+            "$ref": "#/$defs/text_position"
+          },
+          "w": {
+            "$ref": "#/$defs/shape_side"
+          },
+          "h": {
+            "$ref": "#/$defs/shape_side"
+          },
+          "fill": {
+            "$ref": "#/$defs/hex_color"
+          },
+          "fillOpacity": {
+            "$ref": "#/$defs/unit"
+          },
+          "stroke": {
+            "$ref": "#/$defs/hex_color"
+          },
+          "strokeWidth": {
+            "$ref": "#/$defs/shape_stroke_width"
+          },
+          "dash": {
+            "$ref": "#/$defs/shape_dash"
+          },
+          "radius": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.5
+          },
+          "arrow": {
+            "$ref": "#/$defs/shape_arrow"
+          },
+          "rotate": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "opacity": {
+            "$ref": "#/$defs/unit"
+          },
+          "blend": {
+            "$ref": "#/$defs/content_blend"
+          },
+          "name": {
+            "$ref": "#/$defs/layer_name"
+          }
+        },
+        "required": [
+          "op",
+          "shape"
+        ],
+        "additionalProperties": false
       }
     ]
   },
@@ -2855,6 +2945,19 @@
         "bottom_right"
       ]
     },
+    "shape_stroke_width": {
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 0.05
+    },
+    "shape_arrow": {
+      "type": "string",
+      "enum": [
+        "none",
+        "end",
+        "both"
+      ]
+    },
     "content_blend": {
       "type": "string",
       "enum": [
@@ -2862,6 +2965,27 @@
         "multiply",
         "screen",
         "overlay"
+      ]
+    },
+    "shape_kind": {
+      "type": "string",
+      "enum": [
+        "rect",
+        "ellipse",
+        "line"
+      ]
+    },
+    "shape_side": {
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 1
+    },
+    "shape_dash": {
+      "type": "string",
+      "enum": [
+        "solid",
+        "dash",
+        "dot"
       ]
     }
   }

@@ -19,7 +19,7 @@ Straighten lives in the Geometry panel of Aperture and is applied to the source 
 - Sets the angle from a line you draw: the tilt of the line is wrapped into (-45, 45] degrees and subtracted, so a line along a horizon or a door frame both work.
 - Auto-crops to the largest centered rectangle in the proportions of the rotated canvas whose entire perimeter lands inside the rotated source, found by a 30-step binary search.
 - Fills empty corners with transparency, the clamped edge pixel, or a solid color when you prefer to keep the whole rotated frame.
-- Keeps masks aligned: every mask is stored in the straightened, cropped space, and the export renders the same geometry on the original.
+- Keeps masks on the picture: every mask is stored against the original photo and drawn through the current geometry, so it follows any rotation, flip, perspective or crop, and the export renders the same geometry on the original.
 ### How to use it
 1. Drop the photo: The Geometry panel opens in front with the Straighten section and the Draw a line button.
 2. Draw along the horizon: Click Draw a line, drag from one end of the horizon to the other; a drag shorter than 8 px is ignored. The angle field updates.
@@ -55,7 +55,7 @@ A: Positive angles rotate clockwise on screen. Drawing a line that slopes down t
 Q: Can I straighten a vertical line instead of the horizon?
 A: Yes. Any line within 45 degrees of vertical is treated as something that should be upright, so a lamp post or door edge sets the same rotation a horizon would.
 Q: What happens to a mask I painted before straightening?
-A: Masks live in the corrected frame. Changing the crop re-maps every mask coordinate and re-samples brush strokes into the new space in the same edit, so the adjustment stays on the same picture content.
+A: It stays on the same part of the photo. Masks are stored against the original image, not the straightened frame, so a later straighten, quarter turn, flip, perspective fix or crop carries every mask and brush stroke along with the picture, and undo puts them back exactly.
 
 ## Search keywords
 
