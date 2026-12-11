@@ -1046,7 +1046,16 @@ SELECT event_name, is_bot, country_code, tool_slug
 ```
 
 `is_bot` must be **false** and the geo columns **NULL** — the analytics service
-skips both bot detection and geo enrichment for server batches. (Geo would stamp
+skips both bot detection and geo enrichment for server batches. (One exception,
+MM232: an event of Mitch's own monitoring crawler is `is_bot` with
+`bot_source = 'mmcrawler'`, on purpose. `middleware.CrawlerMark` recognises a crawler
+request with `analyticsemit.IsMMCrawler`: an `MMCrawler` user agent, or `mm_crawler=1`
+as a cookie or query parameter. It remembers that request's visitor id for 24 hours
+in memory (at most 4,096 ids), and `Emit` sends every event of that visitor with
+`"crawler": "mmcrawler"`. It changes nothing else: quotas, rate limits, usage counters,
+jobs and the access log treat the crawler like anyone. The analytics service also
+labels a server event from its visitor's crawler client events, which covers a real
+Chrome opened with `?mm_crawler=1`. Nothing to set.) (Geo would stamp
 this datacentre onto every job outcome; the bot check is worse, because the stock
 Go user agent matches its bot regex and bot-flagged events are excluded from the
 identity tables, which would leave every server event stored and invisible to every
