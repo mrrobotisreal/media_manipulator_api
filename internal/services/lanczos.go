@@ -12,15 +12,16 @@ import (
 	"sync"
 )
 
-// MM195: the "halved with a Lanczos filter" step of the x4x4half 8x method.
+// MM195: the "halved with a Lanczos filter" step of the x4x4half 8x method;
+// MM235: also the second step of 2x for the models with only 4x weights.
 //
-// It runs in Go rather than through ImageMagick because the intermediate is 16
-// times the source on each side (up to about 268 megapixels with the default
-// result limit), past the width, area and disk limits of a stock ImageMagick
-// policy.xml. One halving runs at a time (upscaleHalveGate): the decoded
-// intermediate is about 4 bytes a pixel.
+// It runs in Go rather than through ImageMagick because the intermediate has
+// four times the result's pixels (up to about 268 megapixels with the default
+// result limit, for 8x and 2x alike), past the width, area and disk limits of
+// a stock ImageMagick policy.xml. One halving runs at a time
+// (upscaleHalveGate): the decoded intermediate is about 4 bytes a pixel.
 
-// upscaleHalveGate lets one 8x halving run at a time.
+// upscaleHalveGate lets one upscale halving (2x or 8x) run at a time.
 var upscaleHalveGate = make(chan struct{}, 1)
 
 // lanczos3 is the Lanczos kernel with a = 3.
@@ -194,23 +195,24 @@ func clampByte(v float32) uint8 {
 }
 
 // halvePNGLanczos reads the PNG at in, halves it with HalveLanczos and writes
-// the PNG at out. One runs at a time (upscaleHalveGate).
-func halvePNGLanczos(ctx context.Context, in, out string) error {
+// the PNG at out. size ("2x", "8x") names the result in errors. One runs at a
+// time (upscaleHalveGate).
+func halvePNGLanczos(ctx context.Context, in, out, size string) error {
 	select {
 	case upscaleHalveGate <- struct{}{}:
 	case <-ctx.Done():
-		return fmt.Errorf("waiting to halve the 8x result: %w", ctx.Err())
+		return fmt.Errorf("waiting to halve the %s result: %w", size, ctx.Err())
 	}
 	defer func() { <-upscaleHalveGate }()
 
 	f, err := os.Open(in)
 	if err != nil {
-		return fmt.Errorf("open the second 4x pass: %w", err)
+		return fmt.Errorf("open the last 4x pass of the %s result: %w", size, err)
 	}
 	src, err := png.Decode(f)
 	_ = f.Close()
 	if err != nil {
-		return fmt.Errorf("decode the second 4x pass: %w", err)
+		return fmt.Errorf("decode the last 4x pass of the %s result: %w", size, err)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -219,11 +221,11 @@ func halvePNGLanczos(ctx context.Context, in, out string) error {
 	src = nil
 	dst, err := os.Create(out)
 	if err != nil {
-		return fmt.Errorf("create the 8x result: %w", err)
+		return fmt.Errorf("create the %s result: %w", size, err)
 	}
 	if err := png.Encode(dst, half); err != nil {
 		_ = dst.Close()
-		return fmt.Errorf("encode the 8x result: %w", err)
+		return fmt.Errorf("encode the %s result: %w", size, err)
 	}
 	return dst.Close()
 }

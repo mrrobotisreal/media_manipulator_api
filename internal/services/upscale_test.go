@@ -242,3 +242,124 @@ func TestUpscale8x_RefusesAResultOverTheLimit(t *testing.T) {
 		t.Errorf("anime model under x4x2 = %s", got)
 	}
 }
+
+// twoXService is an upscaler with the fake binary and 8x off (2x never needs it).
+func twoXService(t *testing.T) (*AIService, *aiGPURecorder, *[][]string) {
+	t.Helper()
+	a, rec := newAITestService(t, 1, 1, 1)
+	a.cfg.AIVulkanGPU = 1
+	calls := &[][]string{}
+	a.run = fakeESRGAN(t, calls)
+	return a, rec, calls
+}
+
+// MM235: a model with only 4x weights never runs the cut-down "-s 2" (the crop
+// or zoom). 2x is one 4x pass into the job's temp dir under one ai_upscale
+// slot, then halved with Lanczos-3 outside the slot, exactly 2x the source.
+func TestUpscale2x_FourXOnlyModelsRun4xThenHalve(t *testing.T) {
+	for _, model := range []string{"realesrgan-x4plus", "realesrgan-x4plus-anime", ""} {
+		t.Run("model="+model, func(t *testing.T) {
+			a, rec, calls := twoXService(t)
+			in := writeUpscalePNG(t, 13, 7) // odd on both sides
+			out := filepath.Join(t.TempDir(), "converted.png")
+			if err := a.UpscaleImage(context.Background(), "job2", in, out, 2, model); err != nil {
+				t.Fatal(err)
+			}
+			if len(*calls) != 1 || len(rec.reqs) != 1 || rec.reqs[0].Kind != "ai_upscale" {
+				t.Fatalf("%d passes under %d slots, want 1 under 1 ai_upscale slot", len(*calls), len(rec.reqs))
+			}
+			p := (*calls)[0]
+			if argAfter(p, "-s") != "4" || argAfter(p, "-i") != in || argAfter(p, "-t") != "0" || argAfter(p, "-f") != "png" || argAfter(p, "-g") != "1" {
+				t.Fatalf("the 4x pass args %v", p)
+			}
+			if want := model; want != "" && argAfter(p, "-n") != want {
+				t.Errorf("model %s, want %s", argAfter(p, "-n"), want)
+			}
+			if argAfter(p, "-o") == out {
+				t.Fatal("the 4x pass must not write the result")
+			}
+			if w, h, err := ImagePixelSize(context.Background(), out); err != nil || w != 26 || h != 14 {
+				t.Fatalf("result %d x %d (%v), want exactly 2x: 26 x 14", w, h, err)
+			}
+			if rec.held != 0 {
+				t.Errorf("a slot is still held: %d", rec.held)
+			}
+			if _, err := os.Stat(filepath.Dir(argAfter(p, "-o"))); !os.IsNotExist(err) {
+				t.Errorf("the 2x temp dir was left behind: %v", err)
+			}
+		})
+	}
+}
+
+// MM235: realesr-animevideov3 has 2x weights of its own: one -s 2 pass straight
+// to the output, no halving.
+func TestUpscale2x_AnimeVideoModelKeepsItsNative2x(t *testing.T) {
+	a, rec, calls := twoXService(t)
+	in := writeUpscalePNG(t, 13, 7)
+	out := filepath.Join(t.TempDir(), "converted.png")
+	if err := a.UpscaleImage(context.Background(), "job2", in, out, 2, "realesr-animevideov3"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*calls) != 1 || len(rec.reqs) != 1 {
+		t.Fatalf("%d passes under %d slots, want 1 under 1", len(*calls), len(rec.reqs))
+	}
+	if p := (*calls)[0]; argAfter(p, "-s") != "2" || argAfter(p, "-o") != out || argAfter(p, "-n") != "realesr-animevideov3" {
+		t.Fatalf("native 2x pass args %v", p)
+	}
+	if w, h, _ := ImagePixelSize(context.Background(), out); w != 26 || h != 14 {
+		t.Errorf("result %d x %d, want 26 x 14", w, h)
+	}
+}
+
+// MM235: 4x is unchanged for every model: one -s 4 pass straight to the output.
+func TestUpscale4x_IsOnePassForEveryModel(t *testing.T) {
+	for m := range validUpscaleModels {
+		a, _, calls := twoXService(t)
+		out := filepath.Join(t.TempDir(), "converted.png")
+		if err := a.UpscaleImage(context.Background(), "job4", writeUpscalePNG(t, 5, 3), out, 4, m); err != nil {
+			t.Fatal(err)
+		}
+		if len(*calls) != 1 || argAfter((*calls)[0], "-s") != "4" || argAfter((*calls)[0], "-o") != out {
+			t.Errorf("%s at 4x: %v", m, *calls)
+		}
+	}
+}
+
+// MM235 decision 1: the result limit still applies at 2x, and it is refused
+// before any GPU slot or pass, whichever way 2x is made.
+func TestUpscale2x_RefusesAResultOverTheLimitBeforeTheGPU(t *testing.T) {
+	for _, model := range []string{"realesrgan-x4plus", "realesr-animevideov3"} {
+		a, rec, calls := twoXService(t)
+		a.cfg.AIUpscaleMaxOutputPixels = 40 * 40 * 4 // a 40 x 40 source fits 2x exactly
+		if err := a.UpscaleImage(context.Background(), "j", writeUpscalePNG(t, 40, 40), filepath.Join(t.TempDir(), "o.png"), 2, model); err != nil {
+			t.Fatalf("%s: 40 x 40 at 2x is exactly the limit: %v", model, err)
+		}
+		n, runs := len(rec.reqs), len(*calls)
+		err := a.UpscaleImage(context.Background(), "j", writeUpscalePNG(t, 41, 40), filepath.Join(t.TempDir(), "o.png"), 2, model)
+		var tl *UpscaleTooLargeError
+		if !errors.As(err, &tl) || tl.Scale != 2 || tl.LargestScale != 0 {
+			t.Fatalf("%s: 41 x 40 at 2x: %v (%+v)", model, err, tl)
+		}
+		if len(rec.reqs) != n || len(*calls) != runs {
+			t.Fatalf("%s: the GPU was asked for before the refusal (slots %d -> %d, runs %d -> %d)", model, n, len(rec.reqs), runs, len(*calls))
+		}
+	}
+}
+
+// MM235: GET /api/features reports how each model makes 2x.
+func TestUpscale2xMethods(t *testing.T) {
+	got := Upscale2xMethods()
+	want := map[string]string{
+		"realesrgan-x4plus":       Upscale2xMethodX4Half,
+		"realesrgan-x4plus-anime": Upscale2xMethodX4Half,
+		"realesr-animevideov3":    Upscale2xMethodNative,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("methods %v, want %v", got, want)
+	}
+	for m, w := range want {
+		if got[m] != w {
+			t.Errorf("%s: %q, want %q", m, got[m], w)
+		}
+	}
+}

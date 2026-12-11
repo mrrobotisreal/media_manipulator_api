@@ -54,10 +54,10 @@ func TestFeaturesRouteReportsBothSwitchStates(t *testing.T) {
 		reviews, feedback bool
 		want              string
 	}{
-		{false, false, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
-		{false, true, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
-		{true, false, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
-		{true, true, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
+		{false, false, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864,"upscale2xMethod":{"realesr-animevideov3":"native","realesrgan-x4plus":"x4half","realesrgan-x4plus-anime":"x4half"}}`},
+		{false, true, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864,"upscale2xMethod":{"realesr-animevideov3":"native","realesrgan-x4plus":"x4half","realesrgan-x4plus-anime":"x4half"}}`},
+		{true, false, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864,"upscale2xMethod":{"realesr-animevideov3":"native","realesrgan-x4plus":"x4half","realesrgan-x4plus-anime":"x4half"}}`},
+		{true, true, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864,"upscale2xMethod":{"realesr-animevideov3":"native","realesrgan-x4plus":"x4half","realesrgan-x4plus-anime":"x4half"}}`},
 	}
 	for _, tc := range cases {
 		cfg := config.Load()
@@ -104,7 +104,7 @@ func TestFeaturesRouteNeedsNoAuth(t *testing.T) {
 		"signed in":     {"Authorization": "Bearer good"},
 	} {
 		w := getFeatures(r, h)
-		if w.Code != http.StatusOK || w.Body.String() != `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}` {
+		if w.Code != http.StatusOK || w.Body.String() != `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864,"upscale2xMethod":{"realesr-animevideov3":"native","realesrgan-x4plus":"x4half","realesrgan-x4plus-anime":"x4half"}}` {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 		if w.Header().Get("Set-Cookie") != "" {
@@ -266,5 +266,25 @@ func TestFeaturesRouteReportsUpscale8x(t *testing.T) {
 	cfg.AIUpscale8xMethod = config.Upscale8xMethodX4X4Half
 	if m := publicFeatures(cfg).Upscale8xMethod; m["realesr-animevideov3"] != "x4x4half" {
 		t.Fatalf("x4x4half for every model, got %v", m)
+	}
+}
+
+// MM235: upscale2xMethod is reported whatever the 8x switch says: 2x is always
+// on, made natively only by the model with 2x weights.
+func TestFeaturesRouteReportsUpscale2xMethod(t *testing.T) {
+	for _, eight := range []bool{false, true} {
+		cfg := config.Load()
+		cfg.AIUpscale8xEnabled = eight
+		var got struct {
+			Upscale2xMethod map[string]string `json:"upscale2xMethod"`
+		}
+		w := getFeatures(featuresRouter(t, cfg, nil), nil)
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		m := got.Upscale2xMethod
+		if len(m) != 3 || m["realesr-animevideov3"] != "native" || m["realesrgan-x4plus"] != "x4half" || m["realesrgan-x4plus-anime"] != "x4half" {
+			t.Fatalf("8x=%v: upscale2xMethod %v (%s)", eight, m, w.Body.String())
+		}
 	}
 }

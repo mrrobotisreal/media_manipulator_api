@@ -152,7 +152,34 @@ func Upscale8xMethods(method string) map[string]string {
 	return out
 }
 
-// upscaleStep is one realesrgan-ncnn-vulkan pass of an 8x run.
+// How a model makes 2x (MM235, GET /api/features upscale2xMethod).
+const (
+	// Upscale2xMethodNative is the model's own 2x pass (realesr-animevideov3).
+	Upscale2xMethodNative = "native"
+	// Upscale2xMethodX4Half is 4x, then halved with Lanczos-3: the models with
+	// only 4x weights, whose "-s 2" is the 4x network cut down (the crop or
+	// zoom MM195 found). The result is exactly 2x, with the source's framing.
+	Upscale2xMethodX4Half = "x4half"
+)
+
+// Upscale2xMethodFor is how a model makes 2x.
+func Upscale2xMethodFor(model string) string {
+	if upscaleModelsWith2xWeights[model] {
+		return Upscale2xMethodNative
+	}
+	return Upscale2xMethodX4Half
+}
+
+// Upscale2xMethods is the 2x method for every model (GET /api/features).
+func Upscale2xMethods() map[string]string {
+	out := make(map[string]string, len(validUpscaleModels))
+	for m := range validUpscaleModels {
+		out[m] = Upscale2xMethodFor(m)
+	}
+	return out
+}
+
+// upscaleStep is one realesrgan-ncnn-vulkan pass of a multi-step run.
 type upscaleStep struct {
 	In, Out string
 	Scale   int
@@ -178,10 +205,36 @@ func (a *AIService) upscale8xMethod() string {
 	return a.cfg.AIUpscale8xMethod
 }
 
-// upscale8x runs both GPU passes under one slot (the second reads the first's
-// PNG from the job's own temp dir), then, for x4x4half, halves the 16x image
-// on the CPU outside the slot. The temp dir is removed whatever happens.
+// upscale2xSteps is the plan for a 2x run of a 4x-only model in workDir (MM235):
+// one 4x pass, then halve = that file halved into outputPath.
+func upscale2xSteps(inputPath, workDir string) (steps []upscaleStep, halve string) {
+	x4 := filepath.Join(workDir, "pass1-x4.png")
+	return []upscaleStep{{inputPath, x4, 4}}, x4
+}
+
+// upscale8x makes 8x the way upscale8xSteps says for the model's method.
 func (a *AIService) upscale8x(ctx context.Context, jobID, inputPath, outputPath, model string) error {
+	method := Upscale8xMethodFor(a.upscale8xMethod(), model)
+	return a.upscaleSteps(ctx, jobID, model, "8x", method, outputPath, func(workDir string) ([]upscaleStep, string) {
+		return upscale8xSteps(method, inputPath, outputPath, workDir)
+	})
+}
+
+// upscale2xHalved makes 2x for a model with only 4x weights (MM235): 4x, then
+// halved, so the result is exactly 2x the source with the source's framing.
+func (a *AIService) upscale2xHalved(ctx context.Context, jobID, inputPath, outputPath, model string) error {
+	return a.upscaleSteps(ctx, jobID, model, "2x", Upscale2xMethodX4Half, outputPath, func(workDir string) ([]upscaleStep, string) {
+		return upscale2xSteps(inputPath, workDir)
+	})
+}
+
+// upscaleSteps runs every GPU pass of a plan under one ai_upscale slot (each
+// pass reads the previous one's PNG from the job's own temp dir), then, when
+// the plan names a file to halve, halves it into outputPath on the CPU outside
+// the slot, so the GPU is not held while the CPU works. plan builds the passes
+// inside the job's temp dir, which is removed whatever happens. size ("2x",
+// "8x") and method only label errors and the temp dir.
+func (a *AIService) upscaleSteps(ctx context.Context, jobID, model, size, method, outputPath string, plan func(workDir string) ([]upscaleStep, string)) error {
 	tempRoot := ""
 	if a.cfg != nil {
 		tempRoot = a.cfg.TempDir
@@ -190,29 +243,28 @@ func (a *AIService) upscale8x(ctx context.Context, jobID, inputPath, outputPath,
 		tempRoot = os.TempDir()
 	}
 	if err := os.MkdirAll(tempRoot, 0o755); err != nil {
-		return fmt.Errorf("create temp dir for 8x: %w", err)
+		return fmt.Errorf("create temp dir for %s: %w", size, err)
 	}
-	workDir, err := os.MkdirTemp(tempRoot, "upscale8x-"+jobID+"-")
+	workDir, err := os.MkdirTemp(tempRoot, "upscale"+size+"-"+jobID+"-")
 	if err != nil {
-		return fmt.Errorf("create 8x temp dir: %w", err)
+		return fmt.Errorf("create %s temp dir: %w", size, err)
 	}
 	defer os.RemoveAll(workDir)
 
-	method := Upscale8xMethodFor(a.upscale8xMethod(), model)
-	steps, halve := upscale8xSteps(method, inputPath, outputPath, workDir)
+	steps, halve := plan(workDir)
 	if err := a.withToolGPU(ctx, jobID, aiGPUKeyUpscale, a.cfg.AIVulkanGPU, func(card int) error {
 		for i, st := range steps {
 			if err := a.realESRGAN(ctx, card, st.In, st.Out, model, st.Scale); err != nil {
-				return fmt.Errorf("8x pass %d of %d (%s): %w", i+1, len(steps), method, err)
+				return fmt.Errorf("%s pass %d of %d (%s): %w", size, i+1, len(steps), method, err)
 			}
-			a.sendProgress(jobID, 30+(i+1)*25)
+			a.sendProgress(jobID, 30+(i+1)*50/len(steps))
 		}
 		return nil
 	}); err != nil {
 		return err
 	}
 	if halve != "" {
-		if err := halvePNGLanczos(ctx, halve, outputPath); err != nil {
+		if err := halvePNGLanczos(ctx, halve, outputPath, size); err != nil {
 			return err
 		}
 	}

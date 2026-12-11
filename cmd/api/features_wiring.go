@@ -29,6 +29,8 @@ func publicFeatures(cfg *config.Config) handlers.Features {
 		Upscale8x:              cfg != nil && cfg.AIUpscale8xEnabled,
 		Upscale8xMethod:        upscale8xMethods(cfg),
 		UpscaleMaxOutputPixels: upscaleMaxOutputPixels(cfg),
+		// MM235: how each model makes 2x (always on).
+		Upscale2xMethod: services.Upscale2xMethods(),
 	}
 }
 

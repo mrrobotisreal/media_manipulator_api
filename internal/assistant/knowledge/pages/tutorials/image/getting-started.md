@@ -44,7 +44,7 @@ EXIF/TIFF fields, GPS fields, and advanced IPTC/XMP/MakerNotes tags via an allow
 The AI Image Tools panel runs one local GPU operation per conversion job. When you pick an operation, the standard ImageMagick pipeline (filters, tint, overlay, etc.) is skipped for that job so the AI tool has a clean input/output path.
 Face Blur / Pixelate / Black Box — detects every face in the photo and obscures it with your chosen style. Great for sharing event photos without leaking attendee identities.
 Remove Background — runs rembg with BiRefNet (general or portrait), ISNet, or U2Net. PNG and WebP keep transparency; JPG goes on white or black. BiRefNet General is the recommended default for most photos.
-AI Upscale — Real-ESRGAN ncnn Vulkan upscaler. Pick 4x (safest) or 2x (faster), and pick a model: realesrgan-x4plus for general photos, realesrgan-x4plus-anime for animation/illustration, or realesr-animevideov3 for anime video frames. PNG output by default.
+AI Upscale — Real-ESRGAN ncnn Vulkan upscaler. Pick 4x (the default) or 2x (half the size), and pick a model: realesrgan-x4plus for general photos, realesrgan-x4plus-anime for animation/illustration, or realesr-animevideov3 for anime video frames. PNG output by default.
 Redact Text / PII — OCR-based redaction. Choose PII only (emails, phone numbers, SSNs, addresses, etc.) or All Text, then pick a redaction style (Black Box, Blur, or Pixelate). Best-effort — review the output before sharing.
 Remove Object (LaMa Inpainting) — click and drag on the image preview to draw a rectangle over whatever you want to erase: a passerby in the background, a sign, a watermark, a pole. Drag the rectangle body to move it, drag the corner/edge handles to resize, and add as many rectangles as you need with another click-drag on empty space. When you submit, the server rasterizes a mask from your rectangles and runs simple-lama-inpainting on a dedicated GPU to reconstruct the area behind them. The output keeps your chosen format (JPG, PNG, WebP, GIF). Tips:
 Draw the rectangle snugly around the object — large rectangles ask LaMa to hallucinate more background, which can look worse.
@@ -56,7 +56,7 @@ Tips for great image output
 For social uploads, use WebP at 80–85% quality for great-looking small files.
 Pair Strip metadata with sharing photos online to avoid leaking GPS or device info.
 Remove Background saves a transparent PNG or WebP to layer in your designer of choice or a slide deck, or a JPG already on white or black.
-For AI Upscale, prefer 4x with realesrgan-x4plus on photos; 2x is a power-user option that can occasionally show framing artifacts on small inputs.
+For AI Upscale, prefer 4x with realesrgan-x4plus on photos, or 2x when 4x would be bigger than you need; both keep the whole picture.
 Run Redact Text before posting a screenshot of an email, ticket, or invoice.
 Use Remove Object for one-off cleanup like a tourist in a vacation photo or a stray sign over a landscape — but expect to iterate on the rectangle size to find the cleanest result.
 Try the Image Converter

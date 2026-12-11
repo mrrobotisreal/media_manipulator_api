@@ -92,7 +92,7 @@ func TestHalvePNGLanczosWritesThePNG(t *testing.T) {
 	_ = png.Encode(f, image.NewRGBA(image.Rect(0, 0, 64, 40)))
 	_ = f.Close()
 	out := filepath.Join(dir, "x8.png")
-	if err := halvePNGLanczos(context.Background(), in, out); err != nil {
+	if err := halvePNGLanczos(context.Background(), in, out, "8x"); err != nil {
 		t.Fatal(err)
 	}
 	if w, h, err := ImagePixelSize(context.Background(), out); err != nil || w != 32 || h != 20 {

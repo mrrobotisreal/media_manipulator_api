@@ -63,6 +63,12 @@ type Features struct {
 	// largest upscale result in pixels, so the form can disable a size the
 	// chosen image is too large for before it is sent.
 	UpscaleMaxOutputPixels int64 `json:"upscaleMaxOutputPixels"`
+	// Upscale2xMethod is how each model makes 2x (MM235), model name ->
+	// "native" (its own 2x weights: realesr-animevideov3) | "x4half" (4x, then
+	// halved with Lanczos-3: the models with only 4x weights). Always reported:
+	// 2x is always on. For clients that want to say how 2x is made; the web
+	// form does not, because the result looks like 4x resized either way.
+	Upscale2xMethod map[string]string `json:"upscale2xMethod,omitempty"`
 }
 
 // FeaturesHandler serves GET /api/features. The switches are read once, at
