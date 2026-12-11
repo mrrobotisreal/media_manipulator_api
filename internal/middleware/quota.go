@@ -302,6 +302,19 @@ func DeferQuota(cfg QuotaConfig) gin.HandlerFunc {
 			}
 			return charges, true
 		}))
+		// MM236: all or nothing. n units are counted, or none: a request the
+		// allowance cannot cover is refused before any unit stays counted.
+		c.Set(CtxQuotaSpenderAll, QuotaSpenderAll(func(metric string, n int) bool {
+			if spent {
+				return true
+			}
+			spent = true
+			charges, proceed := cfg.spendAll(c, metric, n, logger)
+			if len(charges) > 0 {
+				c.Set(CtxQuotaCharges, QuotaCharges(charges))
+			}
+			return proceed
+		}))
 		c.Set(CtxQuotaSpender, QuotaSpender(func(metric string) bool {
 			if spent {
 				// A second call would charge a second unit for one request.
@@ -313,7 +326,72 @@ func DeferQuota(cfg QuotaConfig) gin.HandlerFunc {
 		}))
 		c.Next()
 		refundIfRefused(c, QuotaChargeOf(c))
+		if all := QuotaChargesOf(c); len(all) > 0 && c.Writer.Status() >= 400 {
+			all.Refund("rejected_" + strconv.Itoa(c.Writer.Status()))
+		}
 	}
+}
+
+// CtxQuotaSpenderAll is the context key of the all-or-nothing spender (MM236).
+const CtxQuotaSpenderAll = "mm_quota_spender_all"
+
+// CtxQuotaCharges holds the units the all-or-nothing spender counted. Read it
+// through QuotaChargesOf.
+const CtxQuotaCharges = "mm_quota_charges"
+
+// QuotaSpenderAll spends n units of one metric or none. False means the
+// over-limit 429 is written and nothing stays counted.
+type QuotaSpenderAll func(metric string, n int) bool
+
+// QuotaCharges is several units spent by one request. Refund gives every unit
+// back (each one at most once); it is a QuotaRefunder for the job that carries
+// them.
+type QuotaCharges []*QuotaCharge
+
+// Refund returns every unit; true when at least one was given back by this call.
+func (qs QuotaCharges) Refund(reason string) bool {
+	refunded := false
+	for _, q := range qs {
+		if q.Refund(reason) {
+			refunded = true
+		}
+	}
+	return refunded
+}
+
+// QuotaChargesOf returns the units SpendDeferredQuotaAll counted on this
+// request (nil when nothing was counted).
+func QuotaChargesOf(c *gin.Context) QuotaCharges {
+	if c == nil {
+		return nil
+	}
+	v, ok := c.Get(CtxQuotaCharges)
+	if !ok {
+		return nil
+	}
+	qs, _ := v.(QuotaCharges)
+	return qs
+}
+
+// SpendDeferredQuotaAll spends n units of `metric` on a DeferQuota route, all
+// or nothing (MM236: a long restoration costs one AI job per started stretch
+// of clip). False means the 429 quota_exceeded, with `needed`, is written and
+// no unit stays counted. A 4xx/5xx after it refunds every unit; a job that
+// starts takes them with QuotaChargesOf. Without a spender (quota off, test
+// router) it is a no-op returning true.
+func SpendDeferredQuotaAll(c *gin.Context, metric string, n int) bool {
+	if c == nil || n <= 0 {
+		return true
+	}
+	v, ok := c.Get(CtxQuotaSpenderAll)
+	if !ok {
+		return true
+	}
+	spend, _ := v.(QuotaSpenderAll)
+	if spend == nil {
+		return true
+	}
+	return spend(metric, n)
 }
 
 // CtxQuotaSpender is the gin context key DeferQuota stores its spender under.
@@ -480,4 +558,75 @@ func (cfg QuotaConfig) spend(c *gin.Context, metric string, logger *slog.Logger)
 	}
 	c.Set(CtxQuotaCharge, charge)
 	return charge, true
+}
+
+// spendAll counts n units of `metric`, or none (MM236). Each unit is counted
+// with its own increment, so concurrent requests can never both slip under the
+// limit; when one crosses it, every unit this request counted (the crossing
+// one included) is given back and the 429 says how many were needed. A store
+// error fails open, as spend does, keeping what was already counted.
+func (cfg QuotaConfig) spendAll(c *gin.Context, metric string, n int, logger *slog.Logger) ([]*QuotaCharge, bool) {
+	if !cfg.Enabled || cfg.Store == nil || !cfg.Store.Enabled() || cfg.Registry == nil || n <= 0 {
+		return nil, true
+	}
+	ctx := c.Request.Context()
+	resolution := cfg.resolution(c)
+	tier := resolution.Tier
+	limit := limitFor(resolution.Limits, metric)
+	now := time.Now().UTC()
+	reset := nextUTCMidnight(now)
+	c.Header(HeaderTier, string(tier))
+	c.Header(HeaderQuotaReset, reset.Format(time.RFC3339))
+	c.Header(HeaderQuotaMetric, metric)
+	if limit <= 0 {
+		return nil, true
+	}
+	subject := cfg.resolveSubject(c, resolution.User)
+	charges := make([]*QuotaCharge, 0, n)
+	var count int64
+	for i := 0; i < n; i++ {
+		got, err := cfg.Store.IncrementUsage(ctx, subject.kind, subject.key, metric, now)
+		if err != nil {
+			logger.Warn("quota: increment failed, failing open",
+				"metric", metric, "subject_kind", string(subject.kind), "error", err.Error())
+			return charges, true
+		}
+		count = got
+		charge := &QuotaCharge{SubjectKind: subject.kind, SubjectKey: subject.key, Metric: metric, Day: now, store: cfg.Store, logger: logger}
+		charges = append(charges, charge)
+		if count > limit {
+			used := count - int64(len(charges))
+			if used < 0 {
+				used = 0
+			}
+			for _, ch := range charges {
+				ch.Refund("over_limit_all_or_nothing")
+			}
+			remaining := limit - used
+			if remaining < 0 {
+				remaining = 0
+			}
+			c.Header(HeaderQuotaLimit, strconv.FormatInt(limit, 10))
+			c.Header(HeaderQuotaRemaining, strconv.FormatInt(remaining, 10))
+			cfg.emitQuotaRejected(c, metric, string(tier), limit, used)
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+				"error":       "quota_exceeded",
+				"tier":        string(tier),
+				"metric":      metric,
+				"limit":       limit,
+				"used":        used,
+				"needed":      n,
+				"resetsAt":    reset.Format(time.RFC3339),
+				"upgradePath": upgradePathFor(tier),
+			})
+			return nil, false
+		}
+	}
+	remaining := limit - count
+	if remaining < 0 {
+		remaining = 0
+	}
+	c.Header(HeaderQuotaLimit, strconv.FormatInt(limit, 10))
+	c.Header(HeaderQuotaRemaining, strconv.FormatInt(remaining, 10))
+	return charges, true
 }
