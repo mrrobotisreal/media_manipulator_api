@@ -235,6 +235,12 @@ func (h *ConversionHandler) UploadFile(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 		return
 	}
+	// MM195: an upscale size other than 2, 4 or 8, or 8 while its switch is
+	// off, is refused before any allowance is spent.
+	if msg := invalidUpscaleScale(options, h.cfg); msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg, "reason": "upscale_scale"})
+		return
+	}
 
 	// MM18: refuse an explicit over-cap output height before anything is saved.
 	if refuseOutputHeight(c, requestedOutputHeight(options)) {
@@ -264,6 +270,12 @@ func (h *ConversionHandler) UploadFile(c *gin.Context) {
 	if fileType == models.FileTypeUnknown {
 		discardStaged(incomingPath)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Unsupported file type"})
+		return
+	}
+	// MM195: an upscale whose result would be over the limit is refused here,
+	// before a job exists or a GPU is asked for; the 4xx gives the unit back.
+	if fileType == models.FileTypeImage && refuseUpscaleOutput(c, h.cfg, options, incomingPath) {
+		discardStaged(incomingPath)
 		return
 	}
 

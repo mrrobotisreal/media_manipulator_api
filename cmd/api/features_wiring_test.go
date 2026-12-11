@@ -54,10 +54,10 @@ func TestFeaturesRouteReportsBothSwitchStates(t *testing.T) {
 		reviews, feedback bool
 		want              string
 	}{
-		{false, false, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false}`},
-		{false, true, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false}`},
-		{true, false, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false}`},
-		{true, true, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false}`},
+		{false, false, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
+		{false, true, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
+		{true, false, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
+		{true, true, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}`},
 	}
 	for _, tc := range cases {
 		cfg := config.Load()
@@ -104,7 +104,7 @@ func TestFeaturesRouteNeedsNoAuth(t *testing.T) {
 		"signed in":     {"Authorization": "Bearer good"},
 	} {
 		w := getFeatures(r, h)
-		if w.Code != http.StatusOK || w.Body.String() != `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false}` {
+		if w.Code != http.StatusOK || w.Body.String() != `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":67108864}` {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 		if w.Header().Get("Set-Cookie") != "" {
@@ -225,5 +225,46 @@ func TestFeaturesRouteReportsSpeakers(t *testing.T) {
 	}
 	if f := publicFeatures(&config.Config{TranscribeSpeakersEnabled: true}); !f.Speakers {
 		t.Error("publicFeatures must report the switch")
+	}
+}
+
+// MM195: upscale8x reports AI_UPSCALE_8X_ENABLED (off by default), with each
+// model's method only while it is on: x4x2 only for the model with real 2x
+// weights. upscaleMaxOutputPixels is AI_UPSCALE_MAX_OUTPUT_PIXELS.
+func TestFeaturesRouteReportsUpscale8x(t *testing.T) {
+	cfg := config.Load()
+	if cfg.AIUpscale8xEnabled {
+		t.Fatal("8x must ship switched off (AI_UPSCALE_8X_ENABLED default false)")
+	}
+	if cfg.AIUpscale8xMethod != config.Upscale8xMethodX4X2 || cfg.AIUpscaleMaxOutputPixels != 67108864 {
+		t.Fatalf("defaults: method %q, limit %d", cfg.AIUpscale8xMethod, cfg.AIUpscaleMaxOutputPixels)
+	}
+	off := getFeatures(featuresRouter(t, cfg, nil), nil)
+	var got map[string]any
+	if err := json.Unmarshal(off.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["upscale8x"] != false || got["upscaleMaxOutputPixels"] != float64(67108864) {
+		t.Fatalf("off: %s", off.Body.String())
+	}
+	if _, has := got["upscale8xMethod"]; has {
+		t.Fatalf("off must omit the methods: %s", off.Body.String())
+	}
+
+	cfg.AIUpscale8xEnabled = true
+	cfg.AIUpscaleMaxOutputPixels = 1_000_000
+	on := getFeatures(featuresRouter(t, cfg, nil), nil)
+	got = nil
+	if err := json.Unmarshal(on.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	methods, _ := got["upscale8xMethod"].(map[string]any)
+	if got["upscale8x"] != true || got["upscaleMaxOutputPixels"] != float64(1_000_000) ||
+		methods["realesr-animevideov3"] != "x4x2" || methods["realesrgan-x4plus"] != "x4x4half" || methods["realesrgan-x4plus-anime"] != "x4x4half" {
+		t.Fatalf("on (x4x2): %s", on.Body.String())
+	}
+	cfg.AIUpscale8xMethod = config.Upscale8xMethodX4X4Half
+	if m := publicFeatures(cfg).Upscale8xMethod; m["realesr-animevideov3"] != "x4x4half" {
+		t.Fatalf("x4x4half for every model, got %v", m)
 	}
 }

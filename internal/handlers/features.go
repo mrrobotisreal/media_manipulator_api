@@ -19,8 +19,12 @@ import (
 // (AI_DEMUCS_6S_ENABLED), so the vocal remover shows "6" only when /upload
 // would run it, (MM200, "speakers") whether transcription accepts speaker
 // labels (TRANSCRIBE_SPEAKERS_ENABLED), so the option shows only when /upload
-// would run it, (MM209) whether the AI app connector is open to everyone, and
-// (MM207) whether the AI voice tools are switched on (VOICES_ENABLED).
+// would run it, (MM209) whether the AI app connector is open to everyone,
+// (MM207) whether the AI voice tools are switched on (VOICES_ENABLED), and
+// (MM195) whether the AI upscaler offers 8x (AI_UPSCALE_8X_ENABLED), how each
+// model makes it, and the upscale result limit (AI_UPSCALE_MAX_OUTPUT_PIXELS),
+// so the form shows 8x only when /upload would run it and disables a size the
+// chosen image is too large for.
 // No auth, no session, no personal data: the same answer for everyone, never
 // quota-charged and outside every route bucket (the global per-IP guard still
 // applies).
@@ -47,6 +51,18 @@ type Features struct {
 	// service's live health (capabilities reports that per caller), so the
 	// /voices page can lead with the tools only while they are switched on.
 	Voices bool `json:"voices"`
+	// Upscale8x is AI_UPSCALE_8X_ENABLED (MM195): the AI upscaler accepts
+	// upscaleScale 8, so the form offers 8x.
+	Upscale8x bool `json:"upscale8x"`
+	// Upscale8xMethod is how each model makes 8x while Upscale8x is on, model
+	// name -> "x4x2" | "x4x4half" (AI_UPSCALE_8X_METHOD; x4x2 only for a model
+	// with real 2x weights), so the form can say which. Empty (omitted) while
+	// 8x is off.
+	Upscale8xMethod map[string]string `json:"upscale8xMethod,omitempty"`
+	// UpscaleMaxOutputPixels is AI_UPSCALE_MAX_OUTPUT_PIXELS (MM195), the
+	// largest upscale result in pixels, so the form can disable a size the
+	// chosen image is too large for before it is sent.
+	UpscaleMaxOutputPixels int64 `json:"upscaleMaxOutputPixels"`
 }
 
 // FeaturesHandler serves GET /api/features. The switches are read once, at

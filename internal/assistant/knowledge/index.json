@@ -2406,9 +2406,10 @@
    "enlarge photo without losing quality",
    "increase image resolution",
    "real-esrgan online",
-   "make small image bigger"
+   "make small image bigger",
+   "upscale image 8x"
   ],
-  "tokens": 2168
+  "tokens": 2834
  },
  "tools/ai-video-restoration": {
   "title": "AI Video Restoration",

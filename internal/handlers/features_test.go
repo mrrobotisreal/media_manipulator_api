@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -26,13 +27,13 @@ func TestFeatures_ReportsBothSwitchStates(t *testing.T) {
 		in   Features
 		want string
 	}{
-		{Features{}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false}`},
-		{Features{Feedback: true}, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false}`},
-		{Features{Reviews: true}, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false}`},
-		{Features{Reviews: true, Feedback: true}, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false}`},
-		{Features{Speakers: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":true,"connector":false,"voices":false}`},
-		{Features{Connector: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":true,"voices":false}`},
-		{Features{Voices: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":true}`},
+		{Features{}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
+		{Features{Feedback: true}, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
+		{Features{Reviews: true}, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
+		{Features{Reviews: true, Feedback: true}, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
+		{Features{Speakers: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":true,"connector":false,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
+		{Features{Connector: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":true,"voices":false,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
+		{Features{Voices: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":true,"upscale8x":false,"upscaleMaxOutputPixels":0}`},
 	}
 	for _, tc := range cases {
 		w := featuresGet(t, tc.in)
@@ -43,7 +44,7 @@ func TestFeatures_ReportsBothSwitchStates(t *testing.T) {
 			t.Errorf("%+v: body %s, want %s", tc.in, w.Body.String(), tc.want)
 		}
 		var got Features
-		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got != tc.in {
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || !reflect.DeepEqual(got, tc.in) {
 			t.Errorf("%+v: round trip %+v (%v)", tc.in, got, err)
 		}
 	}
@@ -57,5 +58,15 @@ func TestFeatures_CacheHeader(t *testing.T) {
 	}
 	if got := w.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
 		t.Fatalf("Content-Type = %q", got)
+	}
+}
+
+// MM195: upscale8x, each model's 8x method while it is on, and the result
+// limit. The methods are omitted while 8x is off.
+func TestFeatures_ReportsUpscale(t *testing.T) {
+	w := featuresGet(t, Features{Upscale8x: true, Upscale8xMethod: map[string]string{"realesrgan-x4plus": "x4x4half"}, UpscaleMaxOutputPixels: 67108864})
+	want := `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":true,"upscale8xMethod":{"realesrgan-x4plus":"x4x4half"},"upscaleMaxOutputPixels":67108864}`
+	if w.Body.String() != want {
+		t.Fatalf("body %s, want %s", w.Body.String(), want)
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/handlers"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/services"
 )
 
 // publicFeatures is the MM190 GET /api/features answer, read from the same
@@ -24,5 +25,26 @@ func publicFeatures(cfg *config.Config) handlers.Features {
 		Connector: cfg != nil && cfg.Connector.Public && connectorServer != nil,
 		// MM207: VOICES_ENABLED with a URL, read from the handler main mounts.
 		Voices: voicesHandler.Enabled(),
+		// MM195: the same cfg values /upload checks for an upscale.
+		Upscale8x:              cfg != nil && cfg.AIUpscale8xEnabled,
+		Upscale8xMethod:        upscale8xMethods(cfg),
+		UpscaleMaxOutputPixels: upscaleMaxOutputPixels(cfg),
 	}
+}
+
+// upscale8xMethods is each model's 8x method while 8x is on, else nil.
+func upscale8xMethods(cfg *config.Config) map[string]string {
+	if cfg == nil || !cfg.AIUpscale8xEnabled {
+		return nil
+	}
+	return services.Upscale8xMethods(cfg.AIUpscale8xMethod)
+}
+
+// upscaleMaxOutputPixels is AI_UPSCALE_MAX_OUTPUT_PIXELS (the default when cfg
+// is nil or unset).
+func upscaleMaxOutputPixels(cfg *config.Config) int64 {
+	if cfg == nil || cfg.AIUpscaleMaxOutputPixels <= 0 {
+		return services.DefaultAIUpscaleMaxOutputPixels
+	}
+	return cfg.AIUpscaleMaxOutputPixels
 }
