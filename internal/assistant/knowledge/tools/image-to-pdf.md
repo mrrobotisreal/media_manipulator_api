@@ -45,7 +45,7 @@ This is not the tool for a multi-page document: it makes exactly one page from o
 - Archiving: Keep a photo alongside other documents in one format.
 ### FAQ
 Q: Is the image to PDF conversion free?
-A: Yes for the standard tool. Daily limits and file caps depend on the plan; quote them only from the live plan block.
+A: Yes for the standard tool. Each conversion spends one everyday job from a daily allowance that grows with your plan, from guest to free account to Premium and Pro, and the file size cap grows with it. /pricing lists the numbers.
 Q: Is the photo re-compressed inside the PDF?
 A: Not if it is a JPEG: the original bytes are embedded with /DCTDecode. PNG, GIF and WebP are stored losslessly as zlib-compressed RGB after flattening, so no quality is lost there either.
 Q: What page size does the PDF have?

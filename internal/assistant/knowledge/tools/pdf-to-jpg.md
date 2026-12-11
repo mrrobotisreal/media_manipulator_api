@@ -46,7 +46,7 @@ Do not render a PDF to JPG when you need the text to stay selectable or searchab
 - Scan extraction: Get each scanned page back out of a PDF as a separate JPG at the original resolution.
 ### FAQ
 Q: Is PDF to JPG conversion free?
-A: Yes for the standard tool. Daily limits and file caps depend on the plan; quote them only from the live plan block.
+A: Yes for the standard tool. One PDF, however many pages, is one everyday job. How many you can run a day, and how large each PDF may be, rise from guest to free account to Premium and Pro; /pricing shows the current numbers.
 Q: How many images will I get?
 A: One per page when all pages is selected, delivered as converted.zip with files named page-001.jpg upward. With first page only you get one converted.jpg and no ZIP.
 Q: Which DPI should I choose?

@@ -2715,7 +2715,7 @@
    "compress-mp4",
    "compress mp4"
   ],
-  "tokens": 3585
+  "tokens": 3628
  },
  "tools/content-studio": {
   "title": "Darkroom",
@@ -3194,7 +3194,7 @@
    "video to mp3",
    "mp4 to mp3"
   ],
-  "tokens": 2168
+  "tokens": 2201
  },
  "tools/extract-frames-from-video": {
   "title": "Extract Frames from Video",
@@ -3349,7 +3349,7 @@
    "resize JPG",
    "resize PNG online free"
   ],
-  "tokens": 2121
+  "tokens": 2126
  },
  "tools/image-saturation": {
   "title": "Image saturation",
@@ -3380,7 +3380,7 @@
    "convert image to pdf",
    "picture to pdf"
   ],
-  "tokens": 2021
+  "tokens": 2053
  },
  "tools/inspect-metadata": {
   "title": "Metadata Inspector",
@@ -3504,7 +3504,7 @@
    "pdf to jpeg",
    "pdf to jpg converter"
   ],
-  "tokens": 1939
+  "tokens": 1970
  },
  "tools/pdf-to-png": {
   "title": "PDF to PNG",
@@ -3703,7 +3703,7 @@
    "remove EXIF online",
    "IPTC remover"
   ],
-  "tokens": 2672
+  "tokens": 2731
  },
  "tools/remove-object-from-photo": {
   "title": "Remove Object from Photo",
