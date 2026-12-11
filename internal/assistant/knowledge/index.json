@@ -581,7 +581,7 @@
    "free media tools",
    "online media editor"
   ],
-  "tokens": 2704
+  "tokens": 2705
  },
  "pages/account": {
   "title": "Your account",
@@ -720,7 +720,7 @@
    "EXIF remover",
    "media tools"
   ],
-  "tokens": 1217
+  "tokens": 1356
  },
  "pages/how-it-works": {
   "title": "How Media Manipulator Works: Processing, AI and Storage",
@@ -738,7 +738,7 @@
    "metadata removal",
    "file processing"
   ],
-  "tokens": 5149
+  "tokens": 5226
  },
  "pages/licenses": {
   "title": "Open-source licences",

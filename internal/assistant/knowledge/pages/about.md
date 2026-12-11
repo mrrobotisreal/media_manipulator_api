@@ -13,7 +13,7 @@ Media Manipulator is a free media utility from CreaTV Ltd. for converting, editi
 ## Details
 
 About Media Manipulator — A Free Online Media Converter, Editor & AI Toolkit
-Media Manipulator is a free online media converter, editor, transcriber, and metadata inspector for images, videos, and audio files. It is built and operated by CreaTV Ltd. and runs entirely on infrastructure we own — including a dedicated GPU server for AI features — so your files never leave systems we control.
+Media Manipulator is a free online media converter, editor, transcriber, and metadata inspector for images, videos, and audio files. It is built and operated by CreaTV Ltd., and its tools run on servers we operate, including a dedicated GPU server for the AI tools, so your files never leave systems we control.
 Our Mission
 We started Media Manipulator because most "free media converter" sites are slow, upsell aggressively, paywall basic features behind sign-ups, send your files to third-party AI providers, or quietly retain uploads indefinitely. We wanted a free file converter online that you can trust: open in a browser, drop in a file, pick a setting, get a usable result. No account required, no software to install, no permanent storage of your media.
 We treat conversion, editing, compression, transcription, summarization, and metadata management as one connected workflow rather than ten separate websites. If you want to compress an MP4 for the web, then trim it, generate VTT captions, and finally strip EXIF metadata from the thumbnail you'll publish alongside it — that's three different sites for most people and a single tab for Media Manipulator users.
@@ -55,7 +55,7 @@ Every feature on the site — image conversion, video compression, audio cleanup
 Privacy-Focused: You Choose How Long Files Stay
 Uploaded files and generated outputs are stored only for the retention period that applies: 24 hours for visitors without an account, or the period you choose (24 hours to 2 years) with a free account. We don't sell or share uploads with anyone. See our <linkPrivacy>privacy policy</linkPrivacy> for full details.
 Local AI on Our Own GPU
-AI features — face blur, background removal, AI upscale, OCR-based PII redaction, voice cleanup, vocal isolation, transcription, and AI summaries — run on a dedicated NVIDIA GPU server that CreaTV Ltd. owns and operates. We do not send your files to OpenAI, Anthropic, Google, AWS Bedrock, or any other third-party AI provider.
+The AI tools — face blur, background removal, AI upscale, OCR-based PII redaction, voice cleanup, vocal isolation, transcription, and AI summaries — run on a dedicated NVIDIA GPU server that CreaTV Ltd. owns and operates. Your files are never sent to OpenAI, Anthropic, Google, AWS Bedrock, or any other third-party AI provider.
 Real Tools, Not Toy Converters
 Under the hood we run FFmpeg, ImageMagick, and gifsicle for standard pipelines and purpose-built models (Real-ESRGAN, BiRefNet, Demucs, DeepFilterNet, whisper-ctranslate2, exiftool, rembg, simple-lama-inpainting) for everything else. Bitrate, codec, quality, channel layout, color space, GIF palette size and frame delay — every setting that matters to power users is exposed in the UI.
 Built for the Web
@@ -98,7 +98,7 @@ Who Is Behind Media Manipulator
 Mitchell Wintrow
 Founder and sole engineer
 Media Manipulator is built by Mitchell Wintrow, its founder and sole engineer. Mitchell is a senior software engineer who builds mobile, web and backend systems; by day he works on mobile ad revenue at People Inc. He designs, writes and runs every part of Media Manipulator himself, from the editors in your browser to the API and the GPU server behind the AI tools.
-Media Manipulator is operated by CreaTV Ltd., based in Colorado, USA, which also makes CreaTV Studio. Being a one-person operation is why the site works the way it does: no third-party AI integrations to babysit, no files kept longer than you choose, and one place for your media work instead of ten single-purpose converter sites.
+Media Manipulator is operated by CreaTV Ltd., based in Colorado, USA, which also makes CreaTV Studio. Being a one-person operation is why the site works the way it does: AI tools that run on models we host ourselves, no files kept longer than you choose, and one place for your media work instead of ten single-purpose converter sites.
 Support, bugs and billing: <supportLink>support@media-manipulator.com</supportLink>. Privacy and data requests: <privacyLink>privacy@media-manipulator.com</privacyLink>. Or write to us through the <linkContact>contact page</linkContact>.
 Supported File Formats (Quick Reference)
 Images
