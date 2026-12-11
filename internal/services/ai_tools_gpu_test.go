@@ -286,7 +286,9 @@ func TestAITools_SlotVRAMAndPriority(t *testing.T) {
 	if err := a.RemoveBackground(context.Background(), "job", "/in.png", filepath.Join(t.TempDir(), "o.png"), ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.UpscaleImage(context.Background(), "other", "/in.png", filepath.Join(t.TempDir(), "o.png"), 2, ""); err != nil {
+	// 4x: one pass and no halving, so the no-op runner needs no real file
+	// (MM235 made 2x on the default model a 4x pass plus a halving).
+	if err := a.UpscaleImage(context.Background(), "other", "/in.png", filepath.Join(t.TempDir(), "o.png"), 4, ""); err != nil {
 		t.Fatal(err)
 	}
 	if rec.reqs[0].VRAMRequiredMiB != 1234 || rec.reqs[0].Priority != GPUPriorityPremium {

@@ -617,19 +617,21 @@ func (a *AIService) RemoveBackground(ctx context.Context, jobID, inputPath, outp
 
 // UpscaleImage runs Real-ESRGAN ncnn Vulkan. The Vulkan loader needs the
 // project-pinned ICD JSON so we set env vars directly rather than sourcing the
-// helper. NOTE: On this server we observed -s 2 with realesrgan-x4plus
-// producing apparent crop/zoom on at least one 640x360 photo even though the
-// output dimensions doubled. MM195 found why: the binary loads the same 4x
-// weights whatever -s says for every model but realesr-animevideov3, and at
-// -s 2 it copies only part of each 4x tile into a 2x image (upstream issues
-// Real-ESRGAN-ncnn-vulkan#17 and Real-ESRGAN#536). -t 0 (auto tiling) was
-// required to avoid tile seams; 2x still does NOT secretly run 4x and
-// downscale (MM195 leaves 2x as it is, and the UI surfaces the caveat).
+// helper. -t 0 (auto tiling) was required to avoid tile seams.
+//
+// MM235: 2x for a model with only 4x weights is 4x, then halved with
+// Lanczos-3 (upscale2xHalved). The binary loads the same 4x weights whatever
+// -s says for every model but realesr-animevideov3, and at -s 2 it copies
+// only part of each 4x tile into a 2x image: the right pixel size, but a
+// cropped or zoomed picture (seen on a 640x360 photo; upstream issues
+// Real-ESRGAN-ncnn-vulkan#17 and Real-ESRGAN#536, found by MM195). So -s 2 is
+// sent only to realesr-animevideov3, which has 2x weights of its own.
 //
 // MM195: 8x, behind AI_UPSCALE_8X_ENABLED, is two passes under one GPU slot,
 // made the way upscale8xSteps says (AI_UPSCALE_8X_METHOD), and one AI job like
 // every other size. Every size is refused before the GPU when its result would
-// be over AI_UPSCALE_MAX_OUTPUT_PIXELS.
+// be over AI_UPSCALE_MAX_OUTPUT_PIXELS; that limit also bounds the 4x
+// intermediate a halved 2x or 8x holds (four times the result's pixels).
 func (a *AIService) UpscaleImage(ctx context.Context, jobID, inputPath, outputPath string, scale int, model string) error {
 	if scale == 0 {
 		scale = 4
@@ -664,6 +666,9 @@ func (a *AIService) UpscaleImage(ctx context.Context, jobID, inputPath, outputPa
 	a.sendProgress(jobID, 30)
 	if scale == 8 {
 		return a.upscale8x(ctx, jobID, inputPath, outputPath, model)
+	}
+	if scale == 2 && Upscale2xMethodFor(model) == Upscale2xMethodX4Half {
+		return a.upscale2xHalved(ctx, jobID, inputPath, outputPath, model)
 	}
 	if err := a.withToolGPU(ctx, jobID, aiGPUKeyUpscale, a.cfg.AIVulkanGPU, func(card int) error {
 		return a.realESRGAN(ctx, card, inputPath, outputPath, model, scale)

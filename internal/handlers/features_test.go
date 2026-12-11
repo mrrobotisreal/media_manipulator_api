@@ -64,8 +64,9 @@ func TestFeatures_CacheHeader(t *testing.T) {
 // MM195: upscale8x, each model's 8x method while it is on, and the result
 // limit. The methods are omitted while 8x is off.
 func TestFeatures_ReportsUpscale(t *testing.T) {
-	w := featuresGet(t, Features{Upscale8x: true, Upscale8xMethod: map[string]string{"realesrgan-x4plus": "x4x4half"}, UpscaleMaxOutputPixels: 67108864})
-	want := `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":true,"upscale8xMethod":{"realesrgan-x4plus":"x4x4half"},"upscaleMaxOutputPixels":67108864}`
+	w := featuresGet(t, Features{Upscale8x: true, Upscale8xMethod: map[string]string{"realesrgan-x4plus": "x4x4half"}, UpscaleMaxOutputPixels: 67108864,
+		Upscale2xMethod: map[string]string{"realesrgan-x4plus": "x4half", "realesr-animevideov3": "native"}})
+	want := `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false,"upscale8x":true,"upscale8xMethod":{"realesrgan-x4plus":"x4x4half"},"upscaleMaxOutputPixels":67108864,"upscale2xMethod":{"realesr-animevideov3":"native","realesrgan-x4plus":"x4half"}}`
 	if w.Body.String() != want {
 		t.Fatalf("body %s, want %s", w.Body.String(), want)
 	}
