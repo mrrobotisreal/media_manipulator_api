@@ -112,6 +112,14 @@ type Event struct {
 	// analytics service scrubs what it recognises, but the rule is enforced at
 	// the call site because only the call site knows what a value contains.
 	Properties map[string]any `json:"properties,omitempty"`
+
+	// Crawler is "mmcrawler" (CrawlerMMCrawler) when the event describes a
+	// request from Mitch's own monitoring crawler (MM232): the analytics
+	// service stores it is_bot with bot_source = 'mmcrawler', out of every
+	// real-user number. Per event, never per batch: one batch carries events
+	// from many requests. Emit sets it for a visitor marked by
+	// MarkCrawlerRequest; call sites never need to.
+	Crawler string `json:"crawler,omitempty"`
 }
 
 // captureRequest is the POST /v1/capture envelope.
@@ -148,6 +156,10 @@ type Emitter struct {
 	// second would turn an analytics hiccup into a disk-space incident.
 	dropWarned bool
 	dropMu     sync.Mutex
+
+	// crawlers remembers the visitors of recent crawler requests (MM232,
+	// crawler.go). Nil on a disabled emitter.
+	crawlers *crawlerMarks
 }
 
 // New constructs an Emitter and starts its flusher.
@@ -197,6 +209,7 @@ func New(cfg *config.Config, log *slog.Logger, m *metrics.Registry) *Emitter {
 		flushWait: flush,
 		stop:      make(chan struct{}),
 		stopped:   make(chan struct{}),
+		crawlers:  newCrawlerMarks(),
 	}
 	go e.run()
 	log.Info("analytics emission enabled", "endpoint", e.endpoint,
@@ -235,6 +248,12 @@ func (e *Emitter) Emit(ev Event) {
 
 	if ev.InsertID == "" {
 		ev.InsertID = uuid.NewString()
+	}
+	// MM232: an event of a visitor whose requests came from Mitch's crawler
+	// is the crawler's, whichever call site emits it (a job's terminal event
+	// is emitted long after the request that created it).
+	if ev.Crawler == "" && e.crawlerVisitor(ev.VisitorID) {
+		ev.Crawler = CrawlerMMCrawler
 	}
 	if ev.EventTS.IsZero() {
 		ev.EventTS = time.Now().UTC()
