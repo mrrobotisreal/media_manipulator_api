@@ -875,7 +875,10 @@ var quotaRoutes = []quotaRoute{
 	{metric: models.MetricAIOps, path: "/api/tools/caption-translator"},
 	{metric: models.MetricAIOps, path: "/api/document-scan/start"},
 	{metric: models.MetricAIOps, path: "/api/image-restore/start"},
-	{metric: models.MetricAIOps, path: "/api/video-restore/start"},
+	// MM236: one ai_ops per started RESTORE_AI_JOB_SECONDS of clip, all or
+	// nothing, charged by the handler (SpendDeferredQuotaAll) once it knows
+	// the clip's length; refunded on 4xx / job failure.
+	{metric: quotaMetricByJob, path: "/api/video-restore/start"},
 	// MM74: one summary = one ai_ops, refunded on 4xx / job failure (MM73);
 	// the sign-in gate (summarizeQuotaGate) runs before the charge.
 	{metric: models.MetricAIOps, path: summarizeStartPath},

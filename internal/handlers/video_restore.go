@@ -17,10 +17,12 @@ import (
 	"github.com/mrrobotisreal/media_manipulator_api/internal/cmdaudit"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/config"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/gpu"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/middleware"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/models"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/retention"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/services"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/telemetry"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/tiers"
 )
 
 // VideoRestoreHandler serves the AI Video Restoration endpoints. It gets its
@@ -136,7 +138,50 @@ func (h *VideoRestoreHandler) GetRestoreCapabilities(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Video restoration is not configured on this server"})
 		return
 	}
-	c.JSON(http.StatusOK, h.restore.Capabilities())
+	// MM236: the clip limit and the long-video mode depend on the caller's
+	// plan, so the answer is per caller and must not be shared by a cache.
+	c.Header("Cache-Control", "private, no-cache")
+	c.Header("Vary", "Authorization")
+	c.JSON(http.StatusOK, h.restore.CapabilitiesFor(h.restorePlanFor(c)))
+}
+
+// restorePlanFor is the caller's restoration allowance (MM236): the resolved
+// tier's clip and long-video limits, or the deployment default when the tier
+// system is off (then the pre-MM236 limits apply to everyone).
+func (h *VideoRestoreHandler) restorePlanFor(c *gin.Context) services.RestorePlan {
+	plan := h.restore.DefaultRestorePlan()
+	if res, ok := middleware.ResolveTier(c); ok {
+		if res.Limits.RestoreClipSeconds > 0 {
+			plan.ClipSeconds = float64(res.Limits.RestoreClipSeconds)
+		}
+		plan.LongSeconds = float64(res.Limits.RestoreLongSeconds)
+	}
+	return plan
+}
+
+// restoreLongUpgradePath is the lowest plan above the caller's that has the
+// long-video mode: "signup" when the free plan has it, else the plan's name;
+// "" when no public plan does.
+func (h *VideoRestoreHandler) restoreLongUpgradePath(c *gin.Context) string {
+	current := tiers.TierAnonymous
+	if res, ok := middleware.ResolveTier(c); ok {
+		current = res.Tier
+	}
+	rows := map[tiers.Tier]config.RestoreTierRow{
+		tiers.TierFree:    h.cfg.RestoreTiers.Free,
+		tiers.TierPremium: h.cfg.RestoreTiers.Premium,
+		tiers.TierPro:     h.cfg.RestoreTiers.Pro,
+	}
+	for _, t := range tiers.All() {
+		if tiers.Rank(t) <= tiers.Rank(current) || rows[t].LongSeconds <= 0 {
+			continue
+		}
+		if t == tiers.TierFree {
+			return "signup"
+		}
+		return string(t)
+	}
+	return ""
 }
 
 // StartVideoRestore validates the request, creates the job with the full
@@ -164,7 +209,31 @@ func (h *VideoRestoreHandler) StartVideoRestore(c *gin.Context) {
 		return
 	}
 
-	if err := services.ValidateRestoreClipWindow(req.ClipStartSeconds, req.ClipEndSeconds, h.cfg.RestoreMaxClipSeconds); err != nil {
+	// MM236: compare (the default, up to six models side by side) or long
+	// (one model over a longer video, on plans that include it).
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode == "" {
+		mode = models.RestoreModeCompare
+	}
+	if mode != models.RestoreModeCompare && mode != models.RestoreModeLong {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Mode must be compare or long"})
+		return
+	}
+	plan := h.restorePlanFor(c)
+	maxSeconds := plan.ClipSeconds
+	if mode == models.RestoreModeLong {
+		if plan.LongSeconds <= 0 {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error":       "restore_long_not_in_plan",
+				"message":     "Long video restoration is not included in your plan",
+				"upgradePath": h.restoreLongUpgradePath(c),
+			})
+			return
+		}
+		maxSeconds = plan.LongSeconds
+	}
+
+	if err := services.ValidateRestoreClipWindow(req.ClipStartSeconds, req.ClipEndSeconds, maxSeconds); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -173,6 +242,14 @@ func (h *VideoRestoreHandler) StartVideoRestore(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+	includeFrames := req.IncludeFrames
+	if mode == models.RestoreModeLong {
+		if err := services.ValidateRestoreLongModels(selected, h.cfg.RestoreLongModels); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		includeFrames = false
 	}
 	for _, id := range selected {
 		if available, reason := h.restore.ModelAvailability(id); !available {
@@ -214,6 +291,14 @@ func (h *VideoRestoreHandler) StartVideoRestore(c *gin.Context) {
 		return
 	}
 
+	// MM236: one AI job per started RESTORE_AI_JOB_SECONDS of clip, all or
+	// nothing, charged only once the request is known to be startable. The
+	// units go to the job below and come back if it fails.
+	aiJobs := services.RestoreAIJobs(req.ClipEndSeconds-req.ClipStartSeconds, h.cfg.RestoreAIJobSeconds)
+	if !middleware.SpendDeferredQuotaAll(c, models.MetricAIOps, aiJobs) {
+		return // the 429 quota_exceeded (with `needed`) is written
+	}
+
 	fileName := safeFilename(firstNonEmpty(req.FileName, filepath.Base(key)))
 	contentType := firstNonEmpty(aws.ToString(head.ContentType), "video/mp4")
 	sessionID := sanitizeS3PathSegment(firstNonEmpty(c.GetHeader("X-MM-Session-ID"), req.SessionID))
@@ -224,7 +309,9 @@ func (h *VideoRestoreHandler) StartVideoRestore(c *gin.Context) {
 		"clipStartSeconds": req.ClipStartSeconds,
 		"clipEndSeconds":   req.ClipEndSeconds,
 		"scale":            req.Scale,
-		"includeFrames":    req.IncludeFrames,
+		"includeFrames":    includeFrames,
+		"restoreMode":      mode,
+		"aiJobs":           aiJobs,
 	}
 	originalFile := models.OriginalFileInfo{Name: fileName, Size: objectSize, Type: contentType}
 	job := h.jobManager.CreateJob(originalFile, options)
@@ -236,6 +323,9 @@ func (h *VideoRestoreHandler) StartVideoRestore(c *gin.Context) {
 		SourceFormat: formatOf(fileName),
 		TargetFormat: "tar.gz",
 	})
+	if charges := middleware.QuotaChargesOf(c); len(charges) > 0 {
+		h.jobManager.SetJobQuotaCharge(job.ID, charges)
+	}
 	stages := h.restore.BuildStages(selected)
 	_ = h.jobManager.ReplaceStages(job.ID, stages, "queued")
 
@@ -255,10 +345,13 @@ func (h *VideoRestoreHandler) StartVideoRestore(c *gin.Context) {
 		ClipEndSeconds:   req.ClipEndSeconds,
 		Models:           selected,
 		Scale:            req.Scale,
-		IncludeFrames:    req.IncludeFrames,
+		IncludeFrames:    includeFrames,
 		SessionID:        sessionID,
 		RequestID:        c.Writer.Header().Get("X-MM-Request-ID"),
 		GPUPriority:      gpuPriorityFor(c),
+		Mode:             mode,
+		FrameCap:         h.cfg.RestoreFrameCap(maxSeconds),
+		AIJobs:           aiJobs,
 	})
 
 	c.JSON(http.StatusAccepted, models.RestoreStartResponse{JobID: job.ID})

@@ -66,6 +66,10 @@ type restoreManifestRequest struct {
 	EffectiveScale   int      `json:"effectiveScale"`
 	IncludeFrames    bool     `json:"includeFrames"`
 	Models           []string `json:"models"`
+	// MM236: compare | long, and how many parts the clip was processed in
+	// (1 = the whole clip at once, as before).
+	Mode  string `json:"mode,omitempty"`
+	Parts int    `json:"parts,omitempty"`
 }
 
 type restoreManifestSource struct {
@@ -83,7 +87,7 @@ type restoreManifestSource struct {
 // context.Background(); the whole job (including queue wait) runs under a
 // cfg.CommandTimeout deadline, with a tighter RestoreModelTimeout per model.
 func (s *RestoreService) Process(ctx context.Context, req RestoreRequest) {
-	ctx, cancel := context.WithTimeout(ctx, s.cfg.CommandTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.restoreJobDeadline(req))
 	defer cancel()
 
 	ordered := orderRestoreModels(req.Models)
@@ -101,12 +105,18 @@ func (s *RestoreService) Process(ctx context.Context, req RestoreRequest) {
 	// The job stays "pending" while it waits for a permit so queue state is
 	// visible to the UI; only the stage spinner moves.
 	advance("queued", models.StageStatusProcessing, 0, "")
-	release, err := s.acquireRestorePermit(ctx)
+	release, err := s.acquireLanePermit(ctx, req.long())
 	if err != nil {
 		s.failRestore(req, stages, "Restoration timed out while waiting in the queue", err)
 		return
 	}
 	defer release()
+	// MM236: a job that would fill the disk is refused once it leaves the
+	// queue (the free space that matters is the space when it starts).
+	if msg := s.diskGuard(); msg != "" {
+		s.failRestore(req, stages, msg, nil)
+		return
+	}
 	if err := s.jobManager.UpdateJobStatus(req.JobID, models.StatusProcessing); err != nil {
 		return
 	}
@@ -154,8 +164,12 @@ func (s *RestoreService) Process(ctx context.Context, req RestoreRequest) {
 		s.failRestore(req, stages, "The uploaded file does not contain a video stream", nil)
 		return
 	}
-	if probe.Width > s.cfg.RestoreMaxSourceWidth || probe.Height > s.cfg.RestoreMaxSourceHeight {
-		s.failRestore(req, stages, fmt.Sprintf("Source resolution exceeds the maximum of %dx%d", s.cfg.RestoreMaxSourceWidth, s.cfg.RestoreMaxSourceHeight), nil)
+	maxW, maxH := s.cfg.RestoreMaxSourceWidth, s.cfg.RestoreMaxSourceHeight
+	if req.long() && s.cfg.RestoreLongMaxSourceWidth > 0 && s.cfg.RestoreLongMaxSourceHeight > 0 {
+		maxW, maxH = s.cfg.RestoreLongMaxSourceWidth, s.cfg.RestoreLongMaxSourceHeight
+	}
+	if probe.Width > maxW || probe.Height > maxH {
+		s.failRestore(req, stages, fmt.Sprintf("Source resolution exceeds the maximum of %dx%d", maxW, maxH), nil)
 		return
 	}
 	// Small tolerance for container metadata drift.
@@ -164,7 +178,8 @@ func (s *RestoreService) Process(ctx context.Context, req RestoreRequest) {
 		return
 	}
 	window := req.ClipEndSeconds - req.ClipStartSeconds
-	if err := ValidateRestoreFrameBudget(window, probe.FPS, s.cfg.RestoreMaxFrames); err != nil {
+	frameCap := s.requestFrameCap(req)
+	if err := ValidateRestoreFrameBudget(window, probe.FPS, frameCap); err != nil {
 		s.failRestore(req, stages, err.Error(), nil)
 		return
 	}
@@ -189,7 +204,15 @@ func (s *RestoreService) Process(ctx context.Context, req RestoreRequest) {
 	// --- extract_clip -----------------------------------------------------
 	advance("extract_clip", models.StageStatusProcessing, 0, "")
 	clipPath := filepath.Join(workDir, "clip.mp4")
+	chunk := s.chunkFrames()
+	// MM236: a run longer than one part gets a key frame every `chunk` frames,
+	// so the clip splits into parts losslessly (-c copy at those key frames).
+	estFrames := EstimateRestoreFrames(window, probe.FPS)
+	multiPart := estFrames > chunk
 	clipArgs := buildRestoreClipArgs(sourcePath, req.ClipStartSeconds, window, clipPath)
+	if multiPart {
+		clipArgs = buildRestoreClipArgsKeyed(sourcePath, req.ClipStartSeconds, window, chunk, clipPath)
+	}
 	if err := s.runRestoreFFmpeg(ctx, req, "extract_clip", clipArgs); err != nil {
 		s.failRestore(req, stages, "Failed to extract the selected clip", err)
 		return
@@ -199,19 +222,32 @@ func (s *RestoreService) Process(ctx context.Context, req RestoreRequest) {
 	// --- extract_frames ---------------------------------------------------
 	advance("extract_frames", models.StageStatusProcessing, 0, "")
 	framesDir := filepath.Join(workDir, "frames")
-	if err := os.MkdirAll(framesDir, 0o755); err != nil {
-		s.failRestore(req, stages, "Failed to prepare the frames workspace", err)
-		return
-	}
-	frameArgs := []string{"-y", "-i", clipPath, "-vsync", "0", filepath.Join(framesDir, "%06d.png")}
-	if err := s.runRestoreFFmpeg(ctx, req, "extract_frames", frameArgs); err != nil {
-		s.failRestore(req, stages, "Failed to extract frames from the selected clip", err)
-		return
-	}
-	frameCount, err := trimRestoreFrameOverflow(framesDir, s.cfg.RestoreMaxFrames)
-	if err != nil {
-		s.failRestore(req, stages, "Failed to extract frames from the selected clip", err)
-		return
+	var parts []restorePart
+	var frameCount int
+	if !multiPart {
+		if err := os.MkdirAll(framesDir, 0o755); err != nil {
+			s.failRestore(req, stages, "Failed to prepare the frames workspace", err)
+			return
+		}
+		frameArgs := []string{"-y", "-i", clipPath, "-vsync", "0", filepath.Join(framesDir, "%06d.png")}
+		if err := s.runRestoreFFmpeg(ctx, req, "extract_frames", frameArgs); err != nil {
+			s.failRestore(req, stages, "Failed to extract frames from the selected clip", err)
+			return
+		}
+		frameCount, err = trimRestoreFrameOverflow(framesDir, frameCap)
+		if err != nil {
+			s.failRestore(req, stages, "Failed to extract frames from the selected clip", err)
+			return
+		}
+	} else {
+		// MM236: split the keyed clip into parts of `chunk` frames (video only,
+		// stream copy). Each part's PNGs are extracted only when a model needs
+		// them and deleted right after, so the disk holds one part at a time.
+		parts, frameCount, err = s.splitRestoreClip(ctx, req, clipPath, filepath.Join(workDir, "parts"), chunk, frameCap)
+		if err != nil {
+			s.failRestore(req, stages, "Failed to extract frames from the selected clip", err)
+			return
+		}
 	}
 	if frameCount == 0 {
 		s.failRestore(req, stages, "No frames could be extracted from the selected clip", nil)
@@ -226,7 +262,7 @@ func (s *RestoreService) Process(ctx context.Context, req RestoreRequest) {
 		stageKey := restoreModelStageKey(id)
 		checkpoint := stageCheckpoint(stages, stageKey)
 		advance(stageKey, models.StageStatusProcessing, 0, "")
-		outcome := s.runRestoreModel(ctx, req, restoreModelRun{
+		run := restoreModelRun{
 			ID:            id,
 			Scale:         scale,
 			FramesDir:     framesDir,
@@ -241,7 +277,13 @@ func (s *RestoreService) Process(ctx context.Context, req RestoreRequest) {
 			SourceHeight:  probe.Height,
 			ProgressFloor: prevCheckpoint,
 			ProgressCeil:  checkpoint,
-		})
+		}
+		var outcome restoreModelOutcome
+		if multiPart {
+			outcome = s.runRestoreModelParts(ctx, req, run, parts)
+		} else {
+			outcome = s.runRestoreModel(ctx, req, run)
+		}
 		outcomes = append(outcomes, outcome)
 		s.recordModelEvent(req, stageKey, outcome)
 		if outcome.Status == "completed" {
@@ -279,8 +321,10 @@ func (s *RestoreService) Process(ctx context.Context, req RestoreRequest) {
 			ClipEndSeconds:   req.ClipEndSeconds,
 			RequestedScale:   req.Scale,
 			EffectiveScale:   scale,
-			IncludeFrames:    req.IncludeFrames,
+			IncludeFrames:    req.IncludeFrames && !multiPart,
 			Models:           restoreOutcomeModelIDs(ordered),
+			Mode:             restoreModeOf(req),
+			Parts:            restorePartCount(multiPart, parts),
 		},
 		Source: restoreManifestSource{
 			Width:             probe.Width,
@@ -490,73 +534,8 @@ func (s *RestoreService) runRestoreModel(ctx context.Context, req RestoreRequest
 	// Free the bulky x4 PNG tree as soon as the model is done with it.
 	defer func() { _ = os.RemoveAll(outDir) }()
 
-	// GPU: the process-wide scheduler gates capacity; the gpu.Manager lease
-	// records the run in mm_gpu_jobs + Prometheus.
-	gpuReq := GPURequest{
-		Kind:            "restore-" + string(id),
-		VRAMRequiredMiB: s.cfg.RestoreVRAMMiB[string(id)],
-		Priority:        req.GPUPriority,
-	}
-	task := gpu.TaskRestoreSR
-	if id == models.RestoreModelRealESRGAN {
-		task = gpu.TaskRealESRGAN
-		// realesrgan is light — prefer the small card, fall back to the big one.
-		gpuReq.PreferredOrder = []int{s.cfg.AIRestoreVulkanGPU, s.cfg.AIRestoreCUDAGPU}
-	} else {
-		// PyTorch models need the 16GB card — pin it.
-		force := s.cfg.AIRestoreCUDAGPU
-		gpuReq.ForceIndex = &force
-	}
-	gpuIdx, releaseGPU, err := acquireGPUForJob(ctx, s.jobManager, req.JobID, gpuReq)
-	if err != nil {
-		return finishFailed("Timed out waiting for a free GPU", err)
-	}
-	defer releaseGPU()
-	lease, _ := s.gpuMgr.Acquire(ctx, task, "video_restore", req.JobID, req.RequestID)
-
-	cudaIndex := s.cfg.AIRestoreCUDAGPU
-	if id != models.RestoreModelRealESRGAN && gpuIdx >= 0 {
-		cudaIndex = gpuIdx
-	}
-	cmd := buildRestoreModelCommand(id, restoreModelPaths{
-		RealESRGANBin: s.cfg.RealESRGANBin,
-		Python:        s.cfg.AIRestorePython,
-		MMPython:      s.cfg.AIRestoreMMPython,
-		FramesScript:  s.cfg.AIRestoreFramesScript,
-		VideoScript:   s.cfg.AIRestoreVideoScript,
-		ModelsDir:     s.cfg.AIRestoreModelsDir,
-		ReposDir:      s.cfg.AIRestoreReposDir,
-	}, run.FramesDir, outFramesDir, outDir, cudaIndex, s.cfg.AIRestoreVulkanGPU)
-
-	// Live progress: python wrappers emit "PROGRESS n/N" on stdout; the
-	// realesrgan binary doesn't, so a watcher counts output PNGs instead.
-	onProgress := s.modelProgressFunc(req.JobID, run)
-	progressOut := newRestoreProgressWriter(onProgress)
-	modelCtx, cancelModel := context.WithTimeout(ctx, s.cfg.RestoreModelTimeout)
-	defer cancelModel()
-	if id == models.RestoreModelRealESRGAN {
-		stopWatch := watchRestoreOutputDir(modelCtx, outFramesDir, run.FrameCount, onProgress)
-		defer stopWatch()
-	}
-
-	res, runErr := s.runner.Run(modelCtx, cmdaudit.Spec{
-		Tool:       "video_restore",
-		Stage:      restoreModelStageKey(id),
-		Executable: cmd.Executable,
-		Args:       cmd.Args,
-		ExtraEnv:   cmd.ExtraEnv,
-		Stdout:     progressOut,
-		RequestID:  req.RequestID,
-		JobID:      req.JobID,
-	})
-	lease.Release(context.Background(), runErr)
-	releaseGPU()
-	if runErr != nil {
-		if res.TimedOut || modelCtx.Err() != nil {
-			return finishFailed("Model timed out — try a shorter clip", runErr)
-		}
-		log.Printf("video-restore job %s model %s output tail: %s", req.JobID, id, commandTail(res.Stderr, 2000))
-		return finishFailed("Model failed while processing the clip", runErr)
+	if msg, err := s.execRestoreModel(ctx, req, id, run.FramesDir, outFramesDir, outDir, run.FrameCount, s.modelProgressFunc(req.JobID, run)); err != nil {
+		return finishFailed(msg, err)
 	}
 
 	// Integrity: every input frame must have an enhanced counterpart, or the
@@ -572,7 +551,7 @@ func (s *RestoreService) runRestoreModel(ctx context.Context, req RestoreRequest
 	outName := fmt.Sprintf("%s_x%d.mp4", id, run.Scale)
 	outPath := filepath.Join(modelDir, outName)
 	stitchArgs := buildRestoreStitchArgs(run.FPSFraction, outFramesDir, run.ClipPath, run.HasAudio, downscale, outPath)
-	if err := s.runRestoreFFmpeg(modelCtx, req, "stitch_"+string(id), stitchArgs); err != nil {
+	if err := s.runRestoreFFmpeg(ctx, req, "stitch_"+string(id), stitchArgs); err != nil {
 		return finishFailed("Failed to encode the enhanced video", err)
 	}
 
@@ -729,6 +708,12 @@ func writeRestoreReadme(path string, m restoreManifest) error {
 			fmt.Fprintf(&b, "%-17s Enhanced MP4 (%s). Video-restoration models work on the\n", dir, filepath.Base(mo.OutputFile))
 			b.WriteString("                  whole sequence, so no per-frame outputs are included.\n")
 		}
+	}
+	if m.Request.Parts > 1 {
+		fmt.Fprintf(&b, "\nThis clip was processed in %d parts to keep the server responsive. The\n", m.Request.Parts)
+		b.WriteString("video models (BasicVSR++, RVRT, VRT) see each part on its own, so a\n")
+		b.WriteString("seam at a part boundary is possible. Enhanced frames are not included\n")
+		b.WriteString("for clips longer than one part.\n")
 	}
 	b.WriteString("\nEvery MP4 uses the exact source frame rate, so players can A/B them in\n")
 	b.WriteString("sync. Frame-by-frame enhancers (Real-ESRGAN, SwinIR, HAT) and video\n")
@@ -888,6 +873,9 @@ func (s *RestoreService) recordToolUsage(req RestoreRequest, ordered []models.Re
 			"scale":            scale,
 			"includeFrames":    req.IncludeFrames,
 			"resolutionBucket": restoreResolutionBucket(probe.Height),
+			// MM236.
+			"mode":   restoreModeOf(req),
+			"aiJobs": req.AIJobs,
 		},
 	})
 }
@@ -913,4 +901,92 @@ func restoreResolutionBucket(height int) string {
 	default:
 		return "above1080p"
 	}
+}
+
+// execRestoreModel runs one model over framesDir under a GPU slot and a
+// gpu.Manager lease, writing enhanced PNGs to outFramesDir. The slot is held
+// only for this call: a part of a long run releases it between parts (MM236),
+// so other GPU work can go between them. Long runs ask at the standard
+// priority, whatever the plan, so a paid comparison is never queued behind
+// them; the scheduler's aging still promotes a part that waited too long. On
+// failure it returns the user-safe message and the underlying error.
+func (s *RestoreService) execRestoreModel(ctx context.Context, req RestoreRequest, id models.RestoreModelID, framesDir, outFramesDir, outDir string, frameCount int, onProgress func(done, total int)) (string, error) {
+	gpuReq := s.restoreGPURequest(req, id)
+	task := gpu.TaskRestoreSR
+	if id == models.RestoreModelRealESRGAN {
+		task = gpu.TaskRealESRGAN
+	}
+	gpuIdx, releaseGPU, err := acquireGPUForJob(ctx, s.jobManager, req.JobID, gpuReq)
+	if err != nil {
+		return "Timed out waiting for a free GPU", err
+	}
+	defer releaseGPU()
+	lease, _ := s.gpuMgr.Acquire(ctx, task, "video_restore", req.JobID, req.RequestID)
+
+	cudaIndex := s.cfg.AIRestoreCUDAGPU
+	if id != models.RestoreModelRealESRGAN && gpuIdx >= 0 {
+		cudaIndex = gpuIdx
+	}
+	cmd := buildRestoreModelCommand(id, restoreModelPaths{
+		RealESRGANBin: s.cfg.RealESRGANBin,
+		Python:        s.cfg.AIRestorePython,
+		MMPython:      s.cfg.AIRestoreMMPython,
+		FramesScript:  s.cfg.AIRestoreFramesScript,
+		VideoScript:   s.cfg.AIRestoreVideoScript,
+		ModelsDir:     s.cfg.AIRestoreModelsDir,
+		ReposDir:      s.cfg.AIRestoreReposDir,
+	}, framesDir, outFramesDir, outDir, cudaIndex, s.cfg.AIRestoreVulkanGPU)
+
+	// Live progress: python wrappers emit "PROGRESS n/N" on stdout; the
+	// realesrgan binary doesn't, so a watcher counts output PNGs instead.
+	progressOut := newRestoreProgressWriter(onProgress)
+	modelCtx, cancelModel := context.WithTimeout(ctx, s.cfg.RestoreModelTimeout)
+	defer cancelModel()
+	if id == models.RestoreModelRealESRGAN {
+		stopWatch := watchRestoreOutputDir(modelCtx, outFramesDir, frameCount, onProgress)
+		defer stopWatch()
+	}
+
+	res, runErr := s.runner.Run(modelCtx, cmdaudit.Spec{
+		Tool:       "video_restore",
+		Stage:      restoreModelStageKey(id),
+		Executable: cmd.Executable,
+		Args:       cmd.Args,
+		ExtraEnv:   cmd.ExtraEnv,
+		Stdout:     progressOut,
+		RequestID:  req.RequestID,
+		JobID:      req.JobID,
+	})
+	lease.Release(context.Background(), runErr)
+	releaseGPU()
+	if runErr != nil {
+		if res.TimedOut || modelCtx.Err() != nil {
+			return "Model timed out — try a shorter clip", runErr
+		}
+		log.Printf("video-restore job %s model %s output tail: %s", req.JobID, id, commandTail(res.Stderr, 2000))
+		return "Model failed while processing the clip", runErr
+	}
+	return "", nil
+}
+
+// restoreGPURequest is the scheduler request for one model run.
+func (s *RestoreService) restoreGPURequest(req RestoreRequest, id models.RestoreModelID) GPURequest {
+	priority := req.GPUPriority
+	if req.long() && priority > GPUPriorityStandard {
+		priority = GPUPriorityStandard
+	}
+	gpuReq := GPURequest{
+		Kind:            "restore-" + string(id),
+		VRAMRequiredMiB: s.cfg.RestoreVRAMMiB[string(id)],
+		Priority:        priority,
+	}
+	if id == models.RestoreModelRealESRGAN {
+		// realesrgan is light — prefer the small card, fall back to the big one.
+		gpuReq.PreferredOrder = []int{s.cfg.AIRestoreVulkanGPU, s.cfg.AIRestoreCUDAGPU}
+	} else {
+		// PyTorch models need the 16GB card — pin it.
+		force := s.cfg.AIRestoreCUDAGPU
+		gpuReq.ForceIndex = &force
+	}
+	return gpuReq
 }

@@ -160,6 +160,15 @@ type Limits struct {
 	// the converted input's duration.
 	VoicesConvert           bool `json:"voicesConvert"`
 	VoicesConvertMaxSeconds int  `json:"voicesConvertMaxSeconds"`
+
+	// AI video restoration (MM236). RestoreClipSeconds is the longest
+	// comparison clip (Compare mode, up to six models;
+	// TIER_<T>_RESTORE_CLIP_SECONDS). RestoreLongSeconds is the longest
+	// long-video run (one model; TIER_<T>_RESTORE_LONG_SECONDS); 0 = not in the
+	// plan, and anonymous is always 0. Both draw from AIOpsPerDay: one AI job
+	// per started RESTORE_AI_JOB_SECONDS of clip.
+	RestoreClipSeconds int `json:"restoreClipSeconds"`
+	RestoreLongSeconds int `json:"restoreLongSeconds"`
 }
 
 // VoiceCharsPerSecond is the speech-rate estimate behind the speak text cap
@@ -402,6 +411,19 @@ func New(cfg *config.Config) *Registry {
 	anon.VoicesSaved = 0
 	r.limits[TierAnonymous] = anon
 
+	// AI video restoration (MM236): one row per public plan. Anonymous never has
+	// the long mode (config enforces it too).
+	rt := cfg.RestoreTiers
+	for t, row := range map[Tier]config.RestoreTierRow{TierAnonymous: rt.Anon, TierFree: rt.Free, TierPremium: rt.Premium, TierPro: rt.Pro} {
+		l := r.limits[t]
+		l.RestoreClipSeconds = row.ClipSeconds
+		l.RestoreLongSeconds = row.LongSeconds
+		if t == TierAnonymous {
+			l.RestoreLongSeconds = 0
+		}
+		r.limits[t] = l
+	}
+
 	// Operator = Pro (the top public rung) with every allowance removed. Not configurable by
 	// env on purpose: there is no economics to tune here, only "the owner can
 	// test everything". The byte and duration caps are the deployment's own
@@ -445,6 +467,21 @@ func New(cfg *config.Config) *Registry {
 	operator.VoicesMaxSeconds = DeploymentMaxVoiceSeconds
 	operator.VoicesConvert = true
 	operator.VoicesConvertMaxSeconds = cfg.MaxVideoDurationSeconds
+	// AI video restoration (MM236): the largest public row, so the owner can try
+	// every length a visitor can; RESTORE_OPERATOR_LONG_SECONDS lets the owner
+	// trial the long mode before any plan has it.
+	for _, t := range All() {
+		l := r.limits[t]
+		if l.RestoreClipSeconds > operator.RestoreClipSeconds {
+			operator.RestoreClipSeconds = l.RestoreClipSeconds
+		}
+		if l.RestoreLongSeconds > operator.RestoreLongSeconds {
+			operator.RestoreLongSeconds = l.RestoreLongSeconds
+		}
+	}
+	if cfg.RestoreOperatorLongSeconds > operator.RestoreLongSeconds {
+		operator.RestoreLongSeconds = cfg.RestoreOperatorLongSeconds
+	}
 	r.limits[TierOperator] = operator
 	return r
 }

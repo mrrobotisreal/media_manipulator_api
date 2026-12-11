@@ -132,6 +132,8 @@ func TestLimitsAreMonotonic(t *testing.T) {
 		{"PhotoContentLayers", func(l Limits) int64 { return int64(l.PhotoContentLayers) }},             // MM221
 		{"AssistantTurns", func(l Limits) int64 { return unlimitedHigh(l.AssistantTurns) }},             // MM104
 		{"ConnectorCallsPerDay", func(l Limits) int64 { return unlimitedHigh(l.ConnectorCallsPerDay) }}, // MM208
+		{"RestoreClipSeconds", func(l Limits) int64 { return int64(l.RestoreClipSeconds) }},             // MM236
+		{"RestoreLongSeconds", func(l Limits) int64 { return int64(l.RestoreLongSeconds) }},             // MM236
 		// Motion (MM43).
 		{"VectorExportsPerDay", func(l Limits) int64 { return unlimitedHigh(l.VectorExportsPerDay) }},
 		{"VectorProjects", func(l Limits) int64 { return unlimitedHigh(l.VectorProjects) }},
@@ -334,6 +336,15 @@ func TestPublishedMatrix(t *testing.T) {
 	} {
 		l := want[tier]
 		l.StudioFormats, l.StudioAdvanced = row.formats, row.advanced
+		want[tier] = l
+	}
+
+	// MM236 restoration row: with no TIER_*_RESTORE_* set, every plan keeps the
+	// pre-MM236 comparison clip (RESTORE_MAX_CLIP_SECONDS, 15) and none has the
+	// long mode.
+	for tier := range want {
+		l := want[tier]
+		l.RestoreClipSeconds = 15
 		want[tier] = l
 	}
 
@@ -679,5 +690,38 @@ func TestConnectorCallsPerDay(t *testing.T) {
 	b, _ := json.Marshal(r.For(TierFree))
 	if !strings.Contains(string(b), `"connectorCallsPerDay":20`) {
 		t.Errorf("/api/tiers JSON lacks connectorCallsPerDay: %s", b)
+	}
+}
+
+// MM236: the restoration rows come from TIER_<T>_RESTORE_*; anonymous never has
+// the long mode; the clip falls back to RESTORE_MAX_CLIP_SECONDS; operator
+// takes the largest public row, or RESTORE_OPERATOR_LONG_SECONDS when larger.
+func TestRestoreTierRows(t *testing.T) {
+	t.Setenv("RESTORE_MAX_CLIP_SECONDS", "12")
+	t.Setenv("TIER_FREE_RESTORE_CLIP_SECONDS", "30")
+	t.Setenv("TIER_PREMIUM_RESTORE_CLIP_SECONDS", "30")
+	t.Setenv("TIER_PRO_RESTORE_CLIP_SECONDS", "30")
+	t.Setenv("TIER_ANON_RESTORE_LONG_SECONDS", "999")
+	t.Setenv("TIER_PREMIUM_RESTORE_LONG_SECONDS", "300")
+	t.Setenv("TIER_PRO_RESTORE_LONG_SECONDS", "600")
+	r := New(config.Load())
+
+	want := map[Tier][2]int{
+		TierAnonymous: {12, 0},
+		TierFree:      {30, 0},
+		TierPremium:   {30, 300},
+		TierPro:       {30, 600},
+		TierOperator:  {30, 600},
+	}
+	for tier, w := range want {
+		l := r.For(tier)
+		if l.RestoreClipSeconds != w[0] || l.RestoreLongSeconds != w[1] {
+			t.Errorf("%s: clip %d long %d, want %d %d", tier, l.RestoreClipSeconds, l.RestoreLongSeconds, w[0], w[1])
+		}
+	}
+
+	t.Setenv("RESTORE_OPERATOR_LONG_SECONDS", "3600")
+	if got := New(config.Load()).For(TierOperator).RestoreLongSeconds; got != 3600 {
+		t.Errorf("operator long = %d, want the operator override 3600", got)
 	}
 }

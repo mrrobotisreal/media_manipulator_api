@@ -596,7 +596,19 @@ type Config struct {
 	// SDK reads GOOGLE_APPLICATION_CREDENTIALS itself; the field exists so
 	// deployments can see/validate what's configured. Firebase only — this
 	// project never uses Supabase.
-	RestoreRequireFirebaseAuth   bool
+	RestoreRequireFirebaseAuth bool
+	// MM236 (internal/config/restore.go): the comparison clip and the long-video
+	// mode per plan, the AI-job unit, the part size, the long lane and its
+	// source cap, and the free-disk guard.
+	RestoreTiers                 RestoreTierConfig
+	RestoreOperatorLongSeconds   int
+	RestoreAIJobSeconds          float64
+	RestoreChunkFrames           int
+	RestoreLongMaxConcurrentJobs int
+	RestoreLongModels            []string
+	RestoreLongMaxSourceWidth    int
+	RestoreLongMaxSourceHeight   int
+	RestoreMinFreeDiskGB         int
 	FirebaseProjectID            string
 	GoogleApplicationCredentials string
 
@@ -1268,6 +1280,7 @@ func Load() *Config {
 	applyProTierDefaults(cfg)
 	applyVoicesConfig(cfg)
 	applyStudioOutputConfig(cfg)
+	applyRestoreConfig(cfg)
 	return cfg
 }
 

@@ -110,6 +110,30 @@ type RestoreStartRequest struct {
 	Scale         int    `json:"scale,omitempty"`
 	IncludeFrames bool   `json:"includeFrames,omitempty"`
 	SessionID     string `json:"sessionId,omitempty"`
+	// Mode (MM236): "compare" (default when empty: up to six models on the
+	// plan's comparison clip) or "long" (exactly one long-mode model on up to
+	// the plan's long-video length; paid plans only).
+	Mode string `json:"mode,omitempty"`
+}
+
+// Restore modes (MM236).
+const (
+	RestoreModeCompare = "compare"
+	RestoreModeLong    = "long"
+)
+
+// RestoreLongCapabilities is the long-video mode as this caller sees it
+// (MM236). Offered: some public plan includes it (the UI shows the mode at
+// all). Allowed: this caller's plan does. The numbers are the caller's own
+// when Allowed, else the largest public plan's (for the upgrade line).
+type RestoreLongCapabilities struct {
+	Offered         bool             `json:"offered"`
+	Allowed         bool             `json:"allowed"`
+	MaxSeconds      int              `json:"maxSeconds"`
+	MaxFrames       int              `json:"maxFrames"`
+	Models          []RestoreModelID `json:"models"`
+	MaxSourceWidth  int              `json:"maxSourceWidth"`
+	MaxSourceHeight int              `json:"maxSourceHeight"`
 }
 
 // RestoreStartResponse acknowledges an accepted restoration job (HTTP 202).
@@ -140,6 +164,13 @@ type RestoreCapabilitiesResponse struct {
 	MaxUploadSizeBytes     int64              `json:"maxUploadSizeBytes"`
 	ResultLinkTTLSeconds   int                `json:"resultLinkTtlSeconds"`
 	Models                 []RestoreModelInfo `json:"models"`
+	// MM236. MaxClipSeconds and MaxFrames above are now the CALLER's plan's
+	// comparison limits. AIJobSeconds: a run costs one AI job per started
+	// AIJobSeconds of clip. ChunkFrames: runs are processed in parts of this
+	// many frames; enhanced frames are included only in a one-part run.
+	AIJobSeconds float64                 `json:"aiJobSeconds"`
+	ChunkFrames  int                     `json:"chunkFrames"`
+	Long         RestoreLongCapabilities `json:"long"`
 }
 
 // RestoreResultOriginal is the reference clip entry of GET

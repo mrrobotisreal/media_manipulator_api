@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"sync"
@@ -36,6 +37,22 @@ type RestoreService struct {
 	// process-wide (RESTORE_MAX_CONCURRENT_JOBS, default 1). Jobs beyond the
 	// cap stay pending with stage "queued" until a permit frees up.
 	permits chan struct{}
+	// longPermits is the long-video lane (MM236, RESTORE_LONG_MAX_CONCURRENT_JOBS,
+	// default 1): a long run never takes a comparison's permit, so an hours-long
+	// job cannot stop a short comparison from starting.
+	longPermits chan struct{}
+}
+
+// newPermits returns a semaphore holding n tokens (at least one).
+func newPermits(n int) chan struct{} {
+	if n <= 0 {
+		n = 1
+	}
+	permits := make(chan struct{}, n)
+	for i := 0; i < n; i++ {
+		permits <- struct{}{}
+	}
+	return permits
 }
 
 // NewRestoreService wires the restoration pipeline. gpuMgr, store and runner
@@ -48,24 +65,60 @@ func NewRestoreService(cfg *config.Config, jm *JobManager, s3Client *s3.Client, 
 	if runner == nil {
 		runner = cmdaudit.NewRunner(nil, nil)
 	}
-	n := cfg.RestoreMaxConcurrentJobs
-	if n <= 0 {
+	return &RestoreService{
+		cfg:         cfg,
+		jobManager:  jm,
+		s3Client:    s3Client,
+		s3Presign:   presign,
+		gpuMgr:      gpuMgr,
+		telemetry:   store,
+		runner:      runner,
+		permits:     newPermits(cfg.RestoreMaxConcurrentJobs),
+		longPermits: newPermits(cfg.RestoreLongMaxConcurrentJobs),
+	}
+}
+
+// RestorePlan is the caller's restoration allowance (MM236), from the
+// resolved tier (tiers.Limits.RestoreClipSeconds / RestoreLongSeconds). The
+// zero LongSeconds means the plan has no long-video mode.
+type RestorePlan struct {
+	ClipSeconds float64
+	LongSeconds float64
+}
+
+// DefaultRestorePlan is the allowance when no tier is resolved (the tier
+// system is off): the deployment's comparison clip and no long mode, which is
+// exactly the pre-MM236 behaviour.
+func (s *RestoreService) DefaultRestorePlan() RestorePlan {
+	return RestorePlan{ClipSeconds: s.cfg.RestoreMaxClipSeconds}
+}
+
+// RestoreAIJobs is the number of AI jobs a clip of windowSeconds costs: one per
+// started unitSeconds (MM236). Tiny float noise above a boundary (15.0000001)
+// does not start a new unit. Never below one.
+func RestoreAIJobs(windowSeconds, unitSeconds float64) int {
+	if unitSeconds <= 0 || windowSeconds <= 0 {
+		return 1
+	}
+	n := int(math.Ceil(windowSeconds/unitSeconds - 1e-6))
+	if n < 1 {
 		n = 1
 	}
-	permits := make(chan struct{}, n)
-	for i := 0; i < n; i++ {
-		permits <- struct{}{}
+	return n
+}
+
+// ValidateRestoreLongModels checks the one model a long run allows (MM236).
+// Messages are user-safe.
+func ValidateRestoreLongModels(selected []models.RestoreModelID, allowed []string) error {
+	if len(selected) != 1 {
+		return fmt.Errorf("Long video restoration runs exactly one model — choose one")
 	}
-	return &RestoreService{
-		cfg:        cfg,
-		jobManager: jm,
-		s3Client:   s3Client,
-		s3Presign:  presign,
-		gpuMgr:     gpuMgr,
-		telemetry:  store,
-		runner:     runner,
-		permits:    permits,
+	for _, a := range allowed {
+		if string(selected[0]) == a {
+			return nil
+		}
 	}
+	return fmt.Errorf("%s is not available for long videos", models.RestoreModelDisplayName(selected[0]))
 }
 
 // RestoreRequest carries one validated restoration job into Process. Models
@@ -85,7 +138,17 @@ type RestoreRequest struct {
 	RequestID        string
 	// GPUPriority lets a Premium caller jump the shared GPU queue.
 	GPUPriority int
+	// MM236. Mode is models.RestoreModeCompare or RestoreModeLong (empty reads
+	// as compare). FrameCap is this run's frame cap (its length limit at the
+	// configured frame-rate basis; 0 = RESTORE_MAX_FRAMES). AIJobs is what the
+	// start charged, recorded on the usage row.
+	Mode     string
+	FrameCap int
+	AIJobs   int
 }
+
+// long reports whether the request is a long-video run.
+func (r RestoreRequest) long() bool { return r.Mode == models.RestoreModeLong }
 
 // ---------------------------------------------------------------------------
 // Validation helpers (pure — unit-tested in restore_test.go). Every returned
@@ -243,8 +306,65 @@ func (s *RestoreService) ModelAvailability(id models.RestoreModelID) (bool, stri
 	return true, ""
 }
 
-// Capabilities assembles the GET /api/video-restore/capabilities response.
+// Capabilities assembles the GET /api/video-restore/capabilities response for
+// a caller with no resolved tier (DefaultRestorePlan).
 func (s *RestoreService) Capabilities() models.RestoreCapabilitiesResponse {
+	return s.CapabilitiesFor(s.DefaultRestorePlan())
+}
+
+// largestPublicLongSeconds is the longest long-video run any public plan has.
+func (s *RestoreService) largestPublicLongSeconds() int {
+	best := 0
+	for _, row := range []config.RestoreTierRow{s.cfg.RestoreTiers.Free, s.cfg.RestoreTiers.Premium, s.cfg.RestoreTiers.Pro} {
+		if row.LongSeconds > best {
+			best = row.LongSeconds
+		}
+	}
+	return best
+}
+
+// CapabilitiesFor is the capabilities response for one caller's plan (MM236):
+// the comparison clip and frame cap are the caller's, and `long` says whether
+// the long-video mode exists and whether this caller has it.
+func (s *RestoreService) CapabilitiesFor(plan RestorePlan) models.RestoreCapabilitiesResponse {
+	resp := s.baseCapabilities()
+	clip := plan.ClipSeconds
+	if clip <= 0 {
+		clip = s.cfg.RestoreMaxClipSeconds
+	}
+	resp.MaxClipSeconds = clip
+	if resp.RecommendedClipSeconds > clip {
+		resp.RecommendedClipSeconds = clip
+	}
+	resp.MaxFrames = s.cfg.RestoreFrameCap(clip)
+	resp.AIJobSeconds = s.cfg.RestoreAIJobSeconds
+	resp.ChunkFrames = s.cfg.RestoreChunkFrames
+
+	longModels := make([]models.RestoreModelID, 0, len(s.cfg.RestoreLongModels))
+	for _, id := range s.cfg.RestoreLongModels {
+		if models.IsRestoreModelID(id) {
+			longModels = append(longModels, models.RestoreModelID(id))
+		}
+	}
+	long := models.RestoreLongCapabilities{
+		Allowed:         plan.LongSeconds > 0,
+		Models:          longModels,
+		MaxSourceWidth:  s.cfg.RestoreLongMaxSourceWidth,
+		MaxSourceHeight: s.cfg.RestoreLongMaxSourceHeight,
+	}
+	if long.Allowed {
+		long.MaxSeconds = int(math.Round(plan.LongSeconds))
+	} else {
+		long.MaxSeconds = s.largestPublicLongSeconds()
+	}
+	long.Offered = long.Allowed || long.MaxSeconds > 0
+	long.MaxFrames = s.cfg.RestoreFrameCap(float64(long.MaxSeconds))
+	resp.Long = long
+	return resp
+}
+
+// baseCapabilities is the plan-independent part of the response.
+func (s *RestoreService) baseCapabilities() models.RestoreCapabilitiesResponse {
 	infos := make([]models.RestoreModelInfo, 0, len(models.AllRestoreModelIDs))
 	for _, id := range models.AllRestoreModelIDs {
 		available, reason := s.ModelAvailability(id)
@@ -345,16 +465,29 @@ func (s *RestoreService) modelWeight(id models.RestoreModelID) float64 {
 	return w
 }
 
-// acquireRestorePermit blocks until a job slot frees up (or ctx ends).
-// Returns a sync-safe release func.
+// acquireRestorePermit blocks until a comparison job slot frees up (or ctx
+// ends). Returns a sync-safe release func.
 func (s *RestoreService) acquireRestorePermit(ctx context.Context) (func(), error) {
+	return acquirePermit(ctx, s.permits)
+}
+
+// acquireLanePermit takes a permit from the request's lane (MM236): long runs
+// have their own, so they never queue in front of a comparison.
+func (s *RestoreService) acquireLanePermit(ctx context.Context, long bool) (func(), error) {
+	if long && s.longPermits != nil {
+		return acquirePermit(ctx, s.longPermits)
+	}
+	return acquirePermit(ctx, s.permits)
+}
+
+func acquirePermit(ctx context.Context, permits chan struct{}) (func(), error) {
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case <-s.permits:
+	case <-permits:
 	}
 	var once sync.Once
 	return func() {
-		once.Do(func() { s.permits <- struct{}{} })
+		once.Do(func() { permits <- struct{}{} })
 	}, nil
 }

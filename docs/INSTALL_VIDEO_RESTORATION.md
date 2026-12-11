@@ -174,6 +174,22 @@ RESTORE_MAX_SOURCE_WIDTH=1920
 RESTORE_MAX_SOURCE_HEIGHT=1080
 RESTORE_MAX_CONCURRENT_JOBS=1
 RESTORE_MODEL_TIMEOUT_SECONDS=4500
+# MM236: plan clip limits and the long-video mode. Unset, every plan keeps
+# RESTORE_MAX_CLIP_SECONDS and nobody has long mode (the pre-MM236 behaviour).
+# The values below are MM236's proposal; RUNBOOK §4.6 explains each one.
+#TIER_ANON_RESTORE_CLIP_SECONDS=15
+#TIER_FREE_RESTORE_CLIP_SECONDS=30
+#TIER_PREMIUM_RESTORE_CLIP_SECONDS=30
+#TIER_PRO_RESTORE_CLIP_SECONDS=30
+#TIER_PREMIUM_RESTORE_LONG_SECONDS=300
+#TIER_PRO_RESTORE_LONG_SECONDS=600
+#RESTORE_AI_JOB_SECONDS=15
+#RESTORE_CHUNK_FRAMES=450
+#RESTORE_LONG_MAX_CONCURRENT_JOBS=1
+#RESTORE_LONG_MODELS=realesrgan,basicvsrpp
+#RESTORE_LONG_MAX_SOURCE_WIDTH=1280
+#RESTORE_LONG_MAX_SOURCE_HEIGHT=720
+#RESTORE_MIN_FREE_DISK_GB=40
 # The results tarball is uploaded to S3 with `aws s3 cp` (multipart — the
 # archive routinely exceeds S3's 5GB single-PUT limit). RESTORE_UPLOAD_TIMEOUT
 # bounds that transfer on its own, detached from the whole-job deadline so a

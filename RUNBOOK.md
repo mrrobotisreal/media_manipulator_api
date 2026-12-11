@@ -436,6 +436,17 @@ Note: the earliest this rule deletes anything is 737 days after the oldest objec
 | `RESTORE_VRAM_MIB_<MODEL>` | `3000/9000/10000/11000/12000/14000` | Per-model VRAM budgets for the GPU scheduler. |
 | `RESTORE_REQUIRE_FIREBASE_AUTH` | `false` | Future seam: when on, `/api/video-restore/*` requires a Firebase ID token (`Authorization: Bearer`). |
 | `FIREBASE_PROJECT_ID` | _(empty)_ | Firebase project for token verification (with `GOOGLE_APPLICATION_CREDENTIALS`). |
+| `TIER_ANON_RESTORE_CLIP_SECONDS` / `TIER_FREE_…` / `TIER_PREMIUM_…` / `TIER_PRO_…` | `RESTORE_MAX_CLIP_SECONDS` (15) | MM236. The comparison clip limit per plan, served as `restoreClipSeconds` on `/api/tiers` and as `maxClipSeconds` on the caller's capabilities. The frame cap follows at `RESTORE_MAX_FRAMES / RESTORE_MAX_CLIP_SECONDS` frames a second (30), so a 60 fps source gets half the seconds. Proposed in MM236: 15 / 30 / 30 / 30. |
+| `TIER_FREE_RESTORE_LONG_SECONDS` / `TIER_PREMIUM_…` / `TIER_PRO_…` | `0` | MM236. The long-video mode's limit per plan (0 = the plan has no long mode; signed-out callers never have it). Served as `restoreLongSeconds`. A long run is one model from `RESTORE_LONG_MODELS`, no frame PNGs, refused 403 `restore_long_not_in_plan` `{upgradePath}` on a plan without it. Proposed in MM236: Premium 300, Pro 600. |
+| `RESTORE_OPERATOR_LONG_SECONDS` | `0` | MM236. The operator's long-mode limit when it should exceed every public plan's (the operator otherwise gets the largest public limit). |
+| `RESTORE_AI_JOB_SECONDS` | `RESTORE_MAX_CLIP_SECONDS` (15) | MM236. A run costs one AI job (`ai_ops`) per started stretch of this many seconds, all or nothing: a start the day's allowance cannot cover is refused 429 `quota_exceeded` with `needed`, and nothing is counted. A failed job gives every unit back. At 15, every clip allowed before MM236 still costs one. |
+| `RESTORE_CHUNK_FRAMES` | `RESTORE_MAX_FRAMES` (450) | MM236. Part size. A clip of at most this many frames runs exactly as before; a longer one is cut with a key frame every this many frames, split losslessly into parts, and each model runs part by part (its own GPU slot and `RESTORE_MODEL_TIMEOUT_SECONDS` per part, frames deleted after each part). The parts are joined and the clip's audio added. Frame PNGs are only included for one-part runs. |
+| `RESTORE_LONG_MAX_CONCURRENT_JOBS` | `1` | MM236. The long-video lane: long runs take their own permit, never a comparison's, so a long run never stops a comparison from starting. GPU work is shared through the scheduler, at standard priority for long runs whatever the plan. |
+| `RESTORE_LONG_MODELS` | `realesrgan,basicvsrpp` | MM236. The models a long run may use (the two fastest per frame). |
+| `RESTORE_LONG_MAX_SOURCE_WIDTH` / `_HEIGHT` | `1280` / `720` | MM236. Source resolution cap for long runs (comparisons keep `RESTORE_MAX_SOURCE_*`). |
+| `RESTORE_MIN_FREE_DISK_GB` | `0` (off) | MM236. A job that leaves the queue with less free space than this under `OUTPUT_DIR` fails with "The server is short of space right now" and gives its units back. Proposed in MM236: 40. |
+
+The whole job's deadline is `COMMAND_TIMEOUT` for a one-part run, as before; a longer run adds twice its estimated GPU time (frames × the summed `RESTORE_EST_SPF_*` of its models), so a ten-minute run is not cut off by a deadline sized for fifteen seconds.
 
 > **AI Image Restoration install:** the still-image sibling of video
 > restoration. General models (Real-ESRGAN/SwinIR/HAT) reuse the existing
@@ -1718,8 +1729,8 @@ All routes live under `/api/` except `/healthz` and the MM208 connector's root p
 | POST | `/api/video-transcode/probe` | ffprobe an uploaded S3 video and return the rung selector data. | No |
 | POST | `/api/video-transcode/start` | Kick off an HLS or DASH transcode job against an S3 key. Returns `{jobId, probe, selectedRungs}`. | Yes |
 | GET | `/api/video-transcode/capabilities` | Report ffmpeg encoder availability + Ollama reachability + caption language catalog. | No |
-| GET | `/api/video-restore/capabilities` | AI Video Restoration limits + per-model availability (stat checks on configured paths). | No |
-| POST | `/api/video-restore/start` | Kick off a multi-model restoration job against an uploaded S3 key. Returns 202 `{jobId}`. | Yes (goroutine, queued behind `RESTORE_MAX_CONCURRENT_JOBS`) |
+| GET | `/api/video-restore/capabilities` | AI Video Restoration limits for the caller's plan (MM236: `maxClipSeconds`, `maxFrames`, `aiJobSeconds`, `chunkFrames`, `long`) + per-model availability (stat checks on configured paths). `Cache-Control: private`. | No |
+| POST | `/api/video-restore/start` | Kick off a restoration job against an uploaded S3 key: `mode` `compare` (default, up to six models) or `long` (MM236, one model, plans with `restoreLongSeconds`). Charges one `ai_ops` per started `RESTORE_AI_JOB_SECONDS`, all or nothing. Returns 202 `{jobId}`. | Yes (goroutine, queued behind `RESTORE_MAX_CONCURRENT_JOBS`, long runs behind `RESTORE_LONG_MAX_CONCURRENT_JOBS`) |
 | GET | `/api/image-restore/capabilities` | AI Image Restoration limits + per-model availability (stat checks on configured paths/flags). | No |
 | POST | `/api/image-restore/start` | Multipart (`image` + `options` JSON) → multi-model image restoration job. Returns 202 `{jobId}`. | Yes (goroutine, queued behind `IMAGE_RESTORE_MAX_CONCURRENT_JOBS`) |
 | GET | `/api/image-restore/:jobId/results` | Manifest-derived results listing for a completed image-restore job (no fs paths). | No |

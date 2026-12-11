@@ -125,6 +125,8 @@ func TestMM90QuotaRouteTable(t *testing.T) {
 		"/api/video-transcode/start":       models.MetricOps,
 		"/api/image-restore/start":         models.MetricAIOps,
 		"/api/document-scan/start":         models.MetricAIOps,
+		// MM236: n ai_ops by clip length, charged in the handler.
+		"/api/video-restore/start": quotaMetricByJob,
 	}
 	for path, want := range cases {
 		if got := metricFor(path); got != want {
