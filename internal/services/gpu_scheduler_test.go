@@ -212,14 +212,20 @@ func TestGPUScheduler_QueueingWhenNoGPUFits(t *testing.T) {
 	var release2 func()
 	var err2 error
 	done := make(chan struct{})
-	startedAt := time.Now()
 	go func() {
 		idx2, release2, err2 = s.Acquire(ctx, GPURequest{Kind: "second", VRAMRequiredMiB: 5500})
 		close(done)
 	}()
 
-	// Give the second goroutine time to park.
-	time.Sleep(50 * time.Millisecond)
+	// Wait for the second goroutine to queue, and prove it is still waiting
+	// (MM226: replaces a fixed sleep and an elapsed >= 50 ms check that only
+	// measured that sleep).
+	waitForWaiting(t, s, 1)
+	select {
+	case <-done:
+		t.Fatal("second job must wait while the only card that fits is held")
+	default:
+	}
 
 	// Release the first → second should wake.
 	release1()
@@ -238,9 +244,6 @@ func TestGPUScheduler_QueueingWhenNoGPUFits(t *testing.T) {
 	}
 	if idx2 != 1 {
 		t.Errorf("second should have grabbed idx=1 after release, got %d", idx2)
-	}
-	if elapsed := time.Since(startedAt); elapsed < 50*time.Millisecond {
-		t.Errorf("second job should have waited; elapsed=%v", elapsed)
 	}
 }
 
@@ -284,7 +287,7 @@ func TestGPUScheduler_PremiumJumpsTheQueue(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 		release()
 	}()
-	time.Sleep(100 * time.Millisecond)
+	waitForWaiting(t, s, 1)
 
 	go func() {
 		defer wg.Done()
@@ -297,7 +300,7 @@ func TestGPUScheduler_PremiumJumpsTheQueue(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 		release()
 	}()
-	time.Sleep(100 * time.Millisecond)
+	waitForWaiting(t, s, 2)
 
 	releaseHolder()
 	wg.Wait()
@@ -334,7 +337,10 @@ func TestGPUScheduler_ImpossiblePremiumDoesNotBlockStandard(t *testing.T) {
 			release()
 		}
 	}()
-	time.Sleep(100 * time.Millisecond)
+	// Queued means it has probed once, so it is known to be impossible
+	// (MM226: a fixed sleep could let the standard caller go first and pass
+	// without testing anything).
+	waitForWaiting(t, s, 1)
 
 	done := make(chan struct{})
 	go func() {
@@ -448,7 +454,7 @@ func TestGPUScheduler_CancelCtxWhileWaiting(t *testing.T) {
 		done <- err
 	}()
 
-	time.Sleep(50 * time.Millisecond) // let it park
+	waitForWaiting(t, s, 1) // let it park (MM226: not a fixed sleep)
 	cancel()
 
 	select {
