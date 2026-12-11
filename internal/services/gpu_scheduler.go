@@ -134,8 +134,9 @@ type gpuWaiter struct {
 	// impossible is set when the probe shows no card could ever hold the
 	// request; such a waiter never blocks anyone, aged or not.
 	impossible bool
-	// parked is true while the waiter sleeps on the condition variable, i.e. it
-	// is genuinely queued. Guarded by s.mu; read by Snapshot.
+	// parked is true while the waiter sleeps on the condition variable.
+	// Guarded by s.mu; read by the re-probe ticker. Snapshot counts queued
+	// instead: a woken waiter re-probing is still in the queue (MM226).
 	parked bool
 	// cards is the waiter's candidate set from its latest probe (nil before
 	// the first probe). A background waiter only stands aside for a waiter
@@ -313,9 +314,13 @@ type GPUQueueSnapshot struct {
 	Waiting int
 }
 
-// Snapshot returns the running (slots held) and waiting (parked callers)
-// counts. It takes only the scheduler mutex, never probes nvidia-smi, and is
-// safe on a nil or disabled scheduler (all zero).
+// Snapshot returns the running (slots held) and waiting (queued callers)
+// counts. A caller is waiting from its first failed attempt until it leaves
+// with a slot, a remote or an error, including while a broadcast has it awake
+// and re-probing; counting only callers asleep on the cond made the queue
+// blink to zero on every wake-up (MM226). It takes only the scheduler mutex,
+// never probes nvidia-smi, and is safe on a nil or disabled scheduler (all
+// zero).
 func (s *GPUScheduler) Snapshot() GPUQueueSnapshot {
 	if s == nil || !s.enabled {
 		return GPUQueueSnapshot{}
@@ -327,7 +332,7 @@ func (s *GPUScheduler) Snapshot() GPUQueueSnapshot {
 		snap.Running += n
 	}
 	for w := range s.waiters {
-		if w.parked {
+		if w.queued {
 			snap.Waiting++
 		}
 	}

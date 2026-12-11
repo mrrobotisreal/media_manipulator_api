@@ -33,6 +33,7 @@ func TestGPUScheduler_BackgroundRunsLast(t *testing.T) {
 	var order []string
 	var wg sync.WaitGroup
 	spawn := func(name string, prio int) {
+		want := s.Snapshot().Waiting + 1
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -47,7 +48,7 @@ func TestGPUScheduler_BackgroundRunsLast(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 			rel()
 		}()
-		time.Sleep(80 * time.Millisecond)
+		waitForWaiting(t, s, want) // queued before the next arrives (MM226)
 	}
 	// Worst case for the queue: background first, Premium last.
 	spawn("background", GPUPriorityBackground)
@@ -203,7 +204,12 @@ func TestWithGPU_ReleasesAndRecordsQueueWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() {
-		time.Sleep(120 * time.Millisecond)
+		// Release only once the caller below is queued, so it always waits
+		// (MM226: a fixed 120 ms sleep could fire first under load).
+		for ctx.Err() == nil && s.Snapshot().Waiting == 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		time.Sleep(10 * time.Millisecond) // a non-zero wait on the real clock
 		releaseHolder()
 	}()
 	boom := errors.New("boom")

@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -46,8 +47,12 @@ func newAgingHarness(t *testing.T, agingMinutes int) *agingHarness {
 }
 
 // spawn parks a waiter that records its name, holds the GPU until `hold` is
-// closed, then releases. The sleep only lets the goroutine reach the queue.
+// closed, then releases. It returns once the waiter is queued, so a following
+// clock.Advance ages it from its own arrival (MM226: a fixed sleep let the
+// clock move before a slow goroutine registered, under -race and load).
 func (h *agingHarness) spawn(t *testing.T, name string, priority int, hold <-chan struct{}) {
+	t.Helper()
+	want := h.s.Snapshot().Waiting + 1
 	h.wg.Add(1)
 	go func() {
 		defer h.wg.Done()
@@ -62,7 +67,13 @@ func (h *agingHarness) spawn(t *testing.T, name string, priority int, hold <-cha
 		<-hold
 		release()
 	}()
-	time.Sleep(80 * time.Millisecond)
+	waitForWaiting(t, h.s, want)
+}
+
+// waitServed waits until n waiters have been granted the GPU.
+func (h *agingHarness) waitServed(t *testing.T, n int) {
+	t.Helper()
+	waitUntil(t, fmt.Sprintf("%d served", n), func() bool { return len(h.served()) >= n })
 }
 
 func (h *agingHarness) served() []string {
@@ -87,7 +98,7 @@ func TestGPUScheduler_AgingStandardBeatsPremiumAfterThreshold(t *testing.T) {
 	// Under the threshold: premium wins.
 	h.clock.Advance(4 * time.Minute) // standard is 5 min old
 	releaseHolder()
-	time.Sleep(150 * time.Millisecond)
+	h.waitServed(t, 1)
 	if got := h.served(); len(got) != 1 || got[0] != "premium1" {
 		t.Fatalf("before the threshold premium must win, got %v", got)
 	}
@@ -97,7 +108,7 @@ func TestGPUScheduler_AgingStandardBeatsPremiumAfterThreshold(t *testing.T) {
 	h.spawn(t, "premium2", GPUPriorityPremium, holdP2)
 	h.clock.Advance(6 * time.Minute) // standard is 11 min old, premium2 is 6
 	close(holdP1)
-	time.Sleep(150 * time.Millisecond)
+	h.waitServed(t, 2)
 	if got := h.served(); len(got) != 2 || got[1] != "standard" {
 		t.Fatalf("an aged standard waiter must be served next, got %v", got)
 	}
@@ -122,7 +133,7 @@ func TestGPUScheduler_AgingDisabledKeepsStrictPrecedence(t *testing.T) {
 	h.spawn(t, "premium", GPUPriorityPremium, holdP)
 	h.clock.Advance(24 * time.Hour)
 	releaseHolder()
-	time.Sleep(150 * time.Millisecond)
+	h.waitServed(t, 1)
 	if got := h.served(); len(got) != 1 || got[0] != "premium" {
 		t.Fatalf("aging off: premium must still win, got %v", got)
 	}
@@ -145,12 +156,12 @@ func TestGPUScheduler_AgingIsPerWaiter(t *testing.T) {
 	h.spawn(t, "young-standard", GPUPriorityStandard, holdYoung)
 	h.spawn(t, "premium", GPUPriorityPremium, holdP)
 	releaseHolder()
-	time.Sleep(150 * time.Millisecond)
+	h.waitServed(t, 1)
 	if got := h.served(); len(got) != 1 || got[0] != "old-standard" {
 		t.Fatalf("only the aged waiter jumps the queue, got %v", got)
 	}
 	close(holdOld)
-	time.Sleep(150 * time.Millisecond)
+	h.waitServed(t, 2)
 	if got := h.served(); len(got) != 2 || got[1] != "premium" {
 		t.Fatalf("young standard must still yield to premium, got %v", got)
 	}
