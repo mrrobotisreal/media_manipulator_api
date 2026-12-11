@@ -26,12 +26,13 @@ func TestFeatures_ReportsBothSwitchStates(t *testing.T) {
 		in   Features
 		want string
 	}{
-		{Features{}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false}`},
-		{Features{Feedback: true}, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false}`},
-		{Features{Reviews: true}, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false,"connector":false}`},
-		{Features{Reviews: true, Feedback: true}, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false,"connector":false}`},
-		{Features{Speakers: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":true,"connector":false}`},
-		{Features{Connector: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":true}`},
+		{Features{}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false}`},
+		{Features{Feedback: true}, `{"reviews":false,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false}`},
+		{Features{Reviews: true}, `{"reviews":true,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":false}`},
+		{Features{Reviews: true, Feedback: true}, `{"reviews":true,"feedback":true,"stems6":false,"speakers":false,"connector":false,"voices":false}`},
+		{Features{Speakers: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":true,"connector":false,"voices":false}`},
+		{Features{Connector: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":true,"voices":false}`},
+		{Features{Voices: true}, `{"reviews":false,"feedback":false,"stems6":false,"speakers":false,"connector":false,"voices":true}`},
 	}
 	for _, tc := range cases {
 		w := featuresGet(t, tc.in)

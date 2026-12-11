@@ -19,7 +19,8 @@ import (
 // (AI_DEMUCS_6S_ENABLED), so the vocal remover shows "6" only when /upload
 // would run it, (MM200, "speakers") whether transcription accepts speaker
 // labels (TRANSCRIBE_SPEAKERS_ENABLED), so the option shows only when /upload
-// would run it, and (MM209) whether the AI app connector is open to everyone.
+// would run it, (MM209) whether the AI app connector is open to everyone, and
+// (MM207) whether the AI voice tools are switched on (VOICES_ENABLED).
 // No auth, no session, no personal data: the same answer for everyone, never
 // quota-charged and outside every route bucket (the global per-IP guard still
 // applies).
@@ -40,6 +41,12 @@ type Features struct {
 	// can connect an AI app, so the pricing page shows its daily row and
 	// Darkroom its "Connect an AI app" panel. False while operators only.
 	Connector bool `json:"connector"`
+	// Voices is VOICES_ENABLED with a VOICES_URL (MM207), the same switch the
+	// voices handler checks before it calls mm-voices: the voice cloning,
+	// designer and converter tools can run. It is the configuration, not the
+	// service's live health (capabilities reports that per caller), so the
+	// /voices page can lead with the tools only while they are switched on.
+	Voices bool `json:"voices"`
 }
 
 // FeaturesHandler serves GET /api/features. The switches are read once, at
