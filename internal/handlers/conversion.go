@@ -266,6 +266,12 @@ func (h *ConversionHandler) UploadFile(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Unsupported file type"})
 		return
 	}
+	// MM195: an upscale whose result would be over the limit is refused here,
+	// before a job exists or a GPU is asked for; the 4xx gives the unit back.
+	if fileType == models.FileTypeImage && refuseUpscaleOutput(c, h.cfg, options, incomingPath) {
+		discardStaged(incomingPath)
+		return
+	}
 
 	// MM81: a stem job asking for "auto" gets its concrete format now.
 	resolveStemFormatOption(ctx, h.cfg, options, fileHeader.Filename, mimeType, incomingPath)

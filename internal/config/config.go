@@ -75,6 +75,11 @@ type Config struct {
 	RembgModelDir     string
 	RealESRGANBin     string
 	VulkanEnvScript   string
+	// MM195: AI upscale. AIUpscaleMaxOutputPixels (AI_UPSCALE_MAX_OUTPUT_PIXELS,
+	// default 67108864, the same as IMAGE_RESTORE_MAX_OUTPUT_PIXELS) caps the
+	// result of every scale: a source whose result would be larger is refused
+	// before the GPU runs, and no allowance is spent.
+	AIUpscaleMaxOutputPixels int64
 	// LamaPython is the python interpreter for the simple_lama_inpainting
 	// environment (separate venv to avoid clashing with rembg/realesrgan deps).
 	// RemoveObjectScript is the runtime path to scripts/server/remove_object_lama.py;
@@ -803,6 +808,8 @@ func Load() *Config {
 		RembgModelDir:     getEnv("AI_REMBG_MODEL_DIR", "/opt/media-manipulator-ai/models/rembg"),
 		RealESRGANBin:     getEnv("AI_REALESRGAN_BIN", "/opt/media-manipulator-ai/bin/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan"),
 		VulkanEnvScript:   getEnv("AI_VULKAN_ENV_SCRIPT", "/opt/media-manipulator-ai/env/vulkan-nvidia.sh"),
+
+		AIUpscaleMaxOutputPixels: getEnvInt64("AI_UPSCALE_MAX_OUTPUT_PIXELS", 67108864),
 
 		LamaPython:         getEnv("AI_LAMA_PYTHON", "/opt/media-manipulator-ai/venvs/inpaint/bin/python"),
 		RemoveObjectScript: getEnv("AI_REMOVE_OBJECT_SCRIPT", "/opt/media-manipulator-ai/scripts/remove_object_lama.py"),

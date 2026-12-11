@@ -638,6 +638,14 @@ func (a *AIService) UpscaleImage(ctx context.Context, jobID, inputPath, outputPa
 	if !strings.EqualFold(filepath.Ext(outputPath), ".png") {
 		return fmt.Errorf("ai_upscale output must be a .png path, got %s", outputPath)
 	}
+	// MM195: the result limit, checked again here before any GPU slot (the
+	// upload route refuses it first, before a job exists). A source whose size
+	// cannot be read goes on: the binary reports its own error.
+	if w, h, err := ImagePixelSize(ctx, inputPath); err == nil {
+		if err := CheckUpscaleOutput(w, h, scale, a.upscaleMaxOutputPixels(), false); err != nil {
+			return err
+		}
+	}
 	a.sendProgress(jobID, 10)
 	if err := os.MkdirAll(filepath.Dir(outputPath), 0o755); err != nil {
 		return fmt.Errorf("create output dir: %w", err)
