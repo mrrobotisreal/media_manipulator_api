@@ -706,6 +706,12 @@ def sample_alpha(A, w, h):
     return top * (1 - ty) + bot * ty
 
 
+def sample_alpha_at(A, nx, ny):
+    """UI sampleAlpha at normalised points (arrays): texel centres, indices clamped."""
+    ah, aw = A.shape
+    return _bilinear(A, nx * aw, ny * ah)
+
+
 class MaskCtx:
     def __init__(self, masks_dir):
         self.masks_dir = masks_dir
@@ -730,17 +736,22 @@ def _gauss_replicate(m, sigma):
     return cv2.sepFilter2D(np.ascontiguousarray(m), -1, k, k, borderType=cv2.BORDER_REPLICATE)
 
 
-def mask_component(comp, src, w, h, mctx):
-    """Value plane of one component, or None when a brush/subject has no pixels (skipped, not folded)."""
+def mask_component(comp, src, w, h, mctx, space=None):
+    """Value plane of one component, or None when a brush/subject has no pixels (skipped, not folded).
+    `space` (MM143, a version 2 doc under a geometry): (sx, sy, w0, h0), the source point of every
+    output pixel and the source size; gradient, radial, brush and subject are evaluated there."""
     kind = comp["kind"]
-    px = np.arange(w, dtype=np.float64)[None, :] + 0.5
-    py = np.arange(h, dtype=np.float64)[:, None] + 0.5
+    if space is not None:
+        px, py, w, h = space
+    else:
+        px = np.arange(w, dtype=np.float64)[None, :] + 0.5
+        py = np.arange(h, dtype=np.float64)[:, None] + 0.5
     if kind == "gradient":  # in pixel space; smoothstep(-f, 1+f, t)
         fx, fy = comp["from"]["x"] * w, comp["from"]["y"] * h
         dx, dy = comp["to"]["x"] * w - fx, comp["to"]["y"] * h - fy
         len2 = dx * dx + dy * dy
         if len2 < 1e-12:
-            return np.zeros((h, w))
+            return np.zeros(src.shape[:2])
         t = ((px - fx) * dx + (py - fy) * dy) / len2
         f = comp["feather"]
         return smoothstep(-f, 1 + f, t)
@@ -759,7 +770,7 @@ def mask_component(comp, src, w, h, mctx):
     if kind == "colorRange":  # R = fuzziness/100*60; dE76; max over targets; none = 0
         L, A, B = rgb_to_lab(src)
         R = comp["fuzziness"] / 100 * 60
-        best = np.zeros((h, w))
+        best = np.zeros(src.shape[:2])
         for t in comp["colors"]:
             tl, ta, tb = rgb_to_lab(np.array([t["r"], t["g"], t["b"]], dtype=np.float64) / 255)
             de = np.sqrt((L - tl) ** 2 + (A - ta) ** 2 + (B - tb) ** 2)
@@ -772,22 +783,25 @@ def mask_component(comp, src, w, h, mctx):
         except (ValueError, IndexError):
             im = None
         plane = _alpha_plane(im, True)
-        return None if plane is None else sample_alpha(plane, w, h)
+        if plane is None:
+            return None
+        return sample_alpha(plane, w, h) if space is None else sample_alpha_at(plane, px / w, py / h)
     if kind == "subject":  # invert applies to the sampled value BEFORE the fold
         plane = mctx.subject_alpha(comp["maskRef"])
         if plane is None:
             return None
-        v = sample_alpha(plane, w, h)
+        v = sample_alpha(plane, w, h) if space is None else sample_alpha_at(plane, px / w, py / h)
         return 1 - v if comp.get("invert") else v
     return None
 
 
-def mask_value(mask, src, mctx):
-    """fold (add=max, subtract=min(m,1-v), intersect=min) -> feather -> invert -> opacity."""
+def mask_value(mask, src, mctx, space=None):
+    """fold (add=max, subtract=min(m,1-v), intersect=min) -> feather -> invert -> opacity.
+    The fold and blur run on the output grid; with `space` (MM143) sigma uses the source size."""
     h, w = src.shape[:2]
     m = np.zeros((h, w))
     for comp in mask["components"]:
-        v = mask_component(comp, src, w, h, mctx)
+        v = mask_component(comp, src, w, h, mctx, space)
         if v is None:
             continue
         mode = comp.get("mode", "add")
@@ -798,7 +812,7 @@ def mask_value(mask, src, mctx):
         else:
             m = np.minimum(m, v)
     if mask["feather"] > 0:
-        sigma = mask["feather"] / 100 * 0.05 * max(w, h)
+        sigma = mask["feather"] / 100 * 0.05 * (max(space[2], space[3]) if space is not None else max(w, h))
         if sigma >= 1e-3:
             m = _gauss_replicate(m, sigma)
     return clamp01((1 - m if mask["invert"] else m) * mask["opacity"])
@@ -1520,9 +1534,9 @@ def resolve_mask(layer, doc):
     return m
 
 
-def run_layers(doc, c, mctx, alpha=None):
+def run_layers(doc, c, mctx, alpha=None, space=None):
     """Returns (rgb, alpha). Content layers (MM221) composite in stack order and may change
-    the alpha (text drawn over transparent pixels)."""
+    the alpha (text drawn over transparent pixels). `space`: see mask_component (MM143)."""
     src = c  # masks read the geometry-corrected SOURCE, never an earlier layer's output
     layers = [l for l in doc["layers"] if l.get("enabled", True) and l.get("opacity", 1) > 0]
     n = max(1, len(layers))
@@ -1536,7 +1550,7 @@ def run_layers(doc, c, mctx, alpha=None):
             if mask:
                 key = layer["mask"]["ref"] if "ref" in layer["mask"] and "components" not in layer["mask"] else id(mask)
                 if key not in raster:
-                    raster[key] = mask_value(mask, src, mctx)
+                    raster[key] = mask_value(mask, src, mctx, space)
                 mval = raster[key]
             if layer["kind"] in ("text", "shape"):
                 c, alpha = composite_content(c, alpha, layer, mval, path_cache)
@@ -1549,7 +1563,7 @@ def run_layers(doc, c, mctx, alpha=None):
         if mask:
             key = layer["mask"]["ref"] if "ref" in layer["mask"] and "components" not in layer["mask"] else id(mask)
             if key not in raster:
-                raster[key] = mask_value(mask, src, mctx)
+                raster[key] = mask_value(mask, src, mctx, space)
             mval = raster[key]
         adjusted = blend_layer(layer.get("blend", "normal"), c, apply_type(c, layer, cache))
         a = layer.get("opacity", 1.0)
@@ -1621,8 +1635,8 @@ def _bilinear(plane, sx, sy):
     return top * (1 - ty) + bot * ty
 
 
-def apply_geometry(img, g):
-    h0, w0 = img.rgb.shape[:2]
+def geometry_plan(g, w0, h0):
+    """UI planGeometry: rotated canvas (wr, hr) and the crop window (ox, oy, wo, ho)."""
     c, s = snapped_trig(g["rotate"])
     wr = max(1, _js_round(abs(w0 * c) + abs(h0 * s) - 1e-9))
     hr = max(1, _js_round(abs(w0 * s) + abs(h0 * c) - 1e-9))
@@ -1635,6 +1649,14 @@ def apply_geometry(img, g):
     else:
         ox = oy = 0
         wo, ho = wr, hr
+    return {"g": g, "w0": w0, "h0": h0, "c": c, "s": s, "wr": wr, "hr": hr, "ox": ox, "oy": oy, "wo": wo, "ho": ho}
+
+
+def geometry_source_grid(plan):
+    """UI geometrySourcePoint for every OUTPUT pixel centre: (sx, sy) in source pixels (texel
+    edges at integers), each (ho, wo). The inverse order is crop -> perspective -> flip -> rotate."""
+    g, w0, h0, c, s = plan["g"], plan["w0"], plan["h0"], plan["c"], plan["s"]
+    wr, hr, ox, oy, wo, ho = plan["wr"], plan["hr"], plan["ox"], plan["oy"], plan["wo"], plan["ho"]
     qx = ox + np.arange(wo, dtype=np.float64)[None, :] + 0.5 + np.zeros((ho, 1))
     qy = oy + np.arange(ho, dtype=np.float64)[:, None] + 0.5 + np.zeros((1, wo))
     p = g.get("perspective")
@@ -1652,6 +1674,14 @@ def apply_geometry(img, g):
     dx, dy = qx - wr / 2, qy - hr / 2
     sx = w0 / 2 + dx * c + dy * s
     sy = h0 / 2 - dx * s + dy * c
+    return sx, sy
+
+
+def apply_geometry(img, g, plan=None, grid=None):
+    h0, w0 = img.rgb.shape[:2]
+    plan = plan or geometry_plan(g, w0, h0)
+    ho, wo = plan["ho"], plan["wo"]
+    sx, sy = grid if grid is not None else geometry_source_grid(plan)
     inside = (sx >= 0) & (sx <= w0) & (sy >= 0) & (sy <= h0)
     rgb = _bilinear(img.rgb, sx, sy)
     alpha = _bilinear(img.alpha, sx, sy) if img.alpha is not None else None
@@ -1711,11 +1741,17 @@ def downscale(img, max_mp):
 def render(doc, rgb, alpha, masks_dir, max_mp=0):
     img = to_working(rgb, alpha)
     progress(0.05)
+    space = None
     if not geometry_is_identity(doc["geometry"]):
-        img = apply_geometry(img, doc["geometry"])
+        h0, w0 = img.rgb.shape[:2]
+        plan = geometry_plan(doc["geometry"], w0, h0)
+        grid = geometry_source_grid(plan)
+        img = apply_geometry(img, doc["geometry"], plan, grid)
+        if doc.get("version") == 2:  # MM143: masks in source space, sampled through the geometry
+            space = (grid[0], grid[1], w0, h0)
     progress(0.2)
     mctx = MaskCtx(masks_dir)
-    out_rgb, out_alpha = run_layers(doc, img.rgb, mctx, img.alpha)
+    out_rgb, out_alpha = run_layers(doc, img.rgb, mctx, img.alpha, space)
     out = downscale(Img(out_rgb, out_alpha), max_mp)
     progress(0.95)
     return out

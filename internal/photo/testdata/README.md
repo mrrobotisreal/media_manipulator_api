@@ -5,8 +5,8 @@ This directory is the **contract** between the Go sanitizer (`internal/photo`, M
 ## Files and copy rule
 
 - `docs/*.json` are **byte-identical copies** of the UI's `lib/photo/fixtures/docs/*.json` (and later `mobile-app/src/photo/fixtures/`). Authored here first (MM95, API commit recorded in `.scratch/mm95-mm97/fixtures-ready`); the UI copies them byte for byte. Never regenerate on one side only: any change lands in both repos in one change, or neither.
-- **Valid canonical fixtures** (16; `heal-base-refs` and `masks-named` were added by MM96 for D2/D3, `layer-groups` by MM99): `blank`, `defaults`, `clamped`, `rung1-all-layers`, `hsl-grey-except-red`, `curves-s`, `levels-channels`, `masks-all-kinds`, `geometry-rotate-crop`, `geometry-perspective`, `heal-two-bases`, `heal-base-refs`, `masks-named`, `layer-groups`, `detail-all`, `unknown-fields`. `sanitize(file) == file` (one compact line + exactly one trailing `\n`), and sanitizing twice gives the same bytes.
-- **Invalid fixtures** (4, in `docs/`, pretty-printed, never canonical): `invalid-version` (version 2 -> `unsupported_version`), `invalid-layer-type` (`sparkle` -> `unknown_layer_type`), `invalid-curve-points` (duplicate x -> `invalid_curve_points`), `oversize-brush` (2000x2000 brush -> `brush_too_large`). The UI Zod schema must reject all four.
+- **Valid canonical fixtures** (every non-`invalid-` file in `docs/`; `heal-base-refs` and `masks-named` were added by MM96 for D2/D3, `layer-groups` by MM99, `text-layers` by MM221, `masks-source-space` (version 2) by MM143): `blank`, `defaults`, `clamped`, `rung1-all-layers`, `hsl-grey-except-red`, `curves-s`, `levels-channels`, `masks-all-kinds`, `geometry-rotate-crop`, `geometry-perspective`, `heal-two-bases`, `heal-base-refs`, `masks-named`, `layer-groups`, `detail-all`, `unknown-fields`. `sanitize(file) == file` (one compact line + exactly one trailing `\n`), and sanitizing twice gives the same bytes.
+- **Invalid fixtures** (4, in `docs/`, pretty-printed, never canonical): `invalid-version` (version 3 -> `unsupported_version`; it was 2 until MM143 made 2 valid), `invalid-layer-type` (`sparkle` -> `unknown_layer_type`), `invalid-curve-points` (duplicate x -> `invalid_curve_points`), `oversize-brush` (2000x2000 brush -> `brush_too_large`). The UI Zod schema must reject all four.
 - `inputs/*.json` are **non-canonical inputs** that must produce a canonical fixture: `minimal` -> `blank`, `defaults` -> `defaults` (one layer of each of the 27 types with only `id`+`type`: every default filled), `clamp` -> `clamped` (out-of-range numbers). The Zod side must produce the same canonical bytes for these (schema `clamp` + defaults; Zod refuses out-of-range in the *editor*, so for this parity test use a clamping parse).
 - `PHOTO_FIXTURES_UPDATE=1 go test ./internal/photo -run Generate` rewrites the canonical files from `inputs/` and `docs/` (maintainers only).
 
@@ -18,7 +18,7 @@ This directory is the **contract** between the Go sanitizer (`internal/photo`, M
 4. **Defaults are filled**: every known field is present after sanitizing. **Nullable** fields are present as `null` when unset: `geometry.perspective`, `geometry.crop`, `layer.mask`, `blackWhite.tint`. **Optional** fields are **absent** when unset (never `null`): `output.format`, `output.quality`, `output.metadataMode`, `layer.name`, `layer.group`, `hsl.ranges[].name`. A present `null` for an optional field is refused.
 5. **Unknown fields round-trip** at every object depth (doc, source, geometry, layer, params, mask, mask component, hsl range, ...), verbatim, sorted with the known keys. Unknown `version`, unknown layer `type`, unknown mask `kind` are refused.
 6. Out-of-range numbers are **clamped** (never refused); integer fields are rounded with `Math.round` semantics (half up). A non-number where a number is required, a bad enum, a bad colour, a bad id are refused (`invalid_doc` / `bad_id`).
-7. `version` is always `1`; `source.orientation` is always `1` (whatever was sent); `source.width`/`height` are **required** integers 1..100000.
+7. `version` is `1` or `2`, emitted as given (MM143; 2 = masks in source space); `source.orientation` is always `1` (whatever was sent); `source.width`/`height` are **required** integers 1..100000.
 8. Colour strings (`#rrggbb`) are lower-cased on output (`geometry.fill`, `photoFilter.color`).
 9. Ids: `^[A-Za-z0-9_-]{1,40}$`; layer ids unique in the doc, heal ids unique, hsl range ids unique within the layer.
 
@@ -32,7 +32,7 @@ Errors: Go `*ValidationError{Code, Path, Message}` wrapping `photo.ErrInvalidDoc
 
 | key | type | default / rule |
 |---|---|---|
-| `version` | `1` | required, else `unsupported_version` |
+| `version` | `1 \| 2` | required, else `unsupported_version`; 2 = masks in source space (MM143), emitted as given |
 | `source` | `{width, height, orientation}` | `width`,`height` int 1..100000 **required**; `orientation` always 1 |
 | `heals` | `[{id, maskRef?, baseRef?}]` | default `[]`; at least one of the two per entry (else `invalid_doc`); `maskRef` matches `^masks/[A-Za-z0-9_-]{1,40}\.png$`; `baseRef` matches `^bases/[A-Za-z0-9_-]{1,64}\.png$` (server base) or `^local:[A-Za-z0-9_-]{1,64}$` (a guest's browser-local base); each **absent** when unset (MM96 D2) |
 | `masks` | `{<maskId>: Mask}` | optional, **absent when unset**; an empty `{}` canonicalises to absent; <= 64 entries; ids per the id regex (`bad_id`); a `layer.mask` of `{ref}` must name a key (else `invalid_doc`) (MM96 D3) |
@@ -78,7 +78,7 @@ Rung 4 (design §5.4):
 
 ## Mask
 
-`{components, feather, invert, opacity}`: `components` `[Component]` (default `[]`, <= 16, folded left to right), `feather` 0..100 (0), `invert` false, `opacity` 0..1 (1). Coordinates are normalized to the geometry-corrected image.
+`{components, feather, invert, opacity}`: `components` `[Component]` (default `[]`, <= 16, folded left to right), `feather` 0..100 (0), `invert` false, `opacity` 0..1 (1). **Version 2 (MM143)**: coordinates and brush/subject rasters are normalized to the **source image** (before geometry); renderers evaluate gradient, radial, brush and subject components at each output pixel's geometry source point (`photo_render.py` `geometry_source_grid`, the same inverse map as `apply_geometry`), and feather sigma is `feather/100 x 0.05 x max(source width, height)`. Luminosity and colour range read the transformed pixel itself. **Version 1**: coordinates are normalized to the geometry-corrected image (the output frame) and render exactly as before; the UI editor converts them to version 2 when it opens them. The server never converts.
 
 Every component has `kind` and `mode` (`add | subtract | intersect`, default `add`). Kinds (else `unknown_mask_kind`):
 

@@ -3945,7 +3945,7 @@
    "auto crop after rotate",
    "straighten image tool"
   ],
-  "tokens": 2513
+  "tokens": 2560
  },
  "tools/summarize-audio": {
   "title": "Summarize Audio",
