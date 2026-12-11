@@ -153,8 +153,8 @@ func Sanitize(raw []byte, lim Limits) ([]byte, error) {
 	}
 	if v, ok := root["version"]; !ok {
 		return nil, fail(CodeUnsupportedVersion, "/version", "version is required")
-	} else if f, isNum := v.(float64); !isNum || f != 1 {
-		return nil, fail(CodeUnsupportedVersion, "/version", "unsupported version %v (only 1)", v)
+	} else if f, isNum := v.(float64); !isNum || (f != 1 && f != 2) {
+		return nil, fail(CodeUnsupportedVersion, "/version", "unsupported version %v (only 1 or 2)", v)
 	}
 	c := &ctx{lim: lim}
 	out, _, verr := docSpec.clean(root, true, "", c)
