@@ -48,7 +48,7 @@ Text is up to 2000 characters and 20 lines; it wraps inside the box unless wrap 
 Fonts (exact names; bold only where the font has a bold file): Inter, Noto Sans, Open Sans, Montserrat, Poppins, Raleway, DejaVu Sans, Oswald, Bebas Neue (no bold), Anton (no bold), Bangers (no bold), Titan One (no bold), Lilita One (no bold), Bowlby One (no bold), Rubik Mono One (no bold), Russo One (no bold), Playfair Display, Merriweather, Lora, JetBrains Mono, Space Mono, Dancing Script, Pacifico (no bold), Noto Sans Hebrew, Noto Sans Arabic, Noto Sans SC (no bold), Noto Sans KR (no bold). Characters a font lacks are drawn from the fallback for their script (han Noto Sans SC, hangul Noto Sans KR, arabic Noto Sans Arabic, hebrew Noto Sans Hebrew, devanagari Noto Sans, cyrillic Noto Sans, greek Noto Sans, latin_ext Noto Sans). No italic.
 A text layer also has opacity 0–1, blend normal, multiply, screen, overlay, enabled, an optional name, an optional mask (the same masks as adjustment layers, fading the text) and lock (locked text cannot be picked on the photo).
 Stack order matters: an adjustment layer above a text layer grades the text too; one below it does not touch the text. In the Layers panel, text layers show a T icon; the other mode's layers are dimmed but stay in the list.
-Plans: the number of text layers per photo depends on the plan (the Text panel shows how many are used of how many are allowed); at the limit the editor offers the upgrade. Never quote a number: the plan page has it.
+Plans: the number of text and shape layers per photo (counted together) depends on the plan (the Text and Shapes panels show how many are used of how many are allowed); at the limit the editor offers the upgrade. Never quote a number: the plan page has it.
 Batch: Text layers are applied as they are: every photo gets the same fonts and line breaks.
 ### Medi ops for text
 - `add_text`: text (required), family, bold, size (0.005–0.5 of the height, default 0.06), fill (#RRGGBB), position (top, center, bottom, top_left, top_right, bottom_left, bottom_right; default center; corner and side positions sit 4 % in from the edges and align the text to that edge), outline, shadow, background (true adds the default style), name.
@@ -59,7 +59,7 @@ The editor switches to Compose mode and lays out the text after the ops apply. M
 - A logo, an icon, a diagram, any result that must stay vector (SVG), or text on a path: Motion; Aperture exports pixels.
 - A layout of many pictures (a collage, a poster with many elements), or editing a Photoshop file's text and saving it back as a PSD: nothing on the site does this; say so plainly.
 - One to a few lines of text on a developed photo, a caption, a date, a watermark, a title for a thumbnail, as a still picture: Aperture Compose mode.
-The phone app cannot edit projects with text layers yet; it asks the user to open them on the web.
+The phone app cannot edit projects with text or shape layers yet; it asks the user to open them on the web.
 
 ## Search keywords
 
