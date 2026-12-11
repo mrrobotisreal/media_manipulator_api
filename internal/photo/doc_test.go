@@ -19,11 +19,12 @@ var canonicalDocs = []string{
 	"geometry-rotate-crop", "heal-base-refs", "heal-two-bases", "hsl-grey-except-red", "layer-groups", "levels-channels",
 	"masks-all-kinds", "masks-named", "rung1-all-layers", "unknown-fields",
 	"text-layers",        // MM221
+	"shape-layers",       // MM222
 	"masks-source-space", // MM143: version 2 (masks in source space)
 }
 
 // inputPairs: non-canonical input -> the canonical fixture it must produce.
-var inputPairs = map[string]string{"minimal": "blank", "defaults": "defaults", "clamp": "clamped", "text-layers": "text-layers"}
+var inputPairs = map[string]string{"minimal": "blank", "defaults": "defaults", "clamp": "clamped", "text-layers": "text-layers", "shape-layers": "shape-layers"}
 
 var invalidDocs = map[string]string{
 	"invalid-version":       CodeUnsupportedVersion,
@@ -32,6 +33,7 @@ var invalidDocs = map[string]string{
 	"oversize-brush":        CodeBrushTooLarge,
 	"invalid-content-kind":  CodeUnknownContentKind, // MM221
 	"invalid-kind-and-type": CodeInvalidDoc,         // MM221
+	"invalid-shape-points":  CodeInvalidDoc,         // MM222: a two-point polygon
 }
 
 func read(t *testing.T, rel string) []byte {

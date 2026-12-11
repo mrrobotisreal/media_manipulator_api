@@ -614,6 +614,96 @@
   "height": 256,
   "borderPx": 0
  },
+ "shape_ellipse_dashed.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "shape_ellipse_dashed.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "shape_ellipse_dashed.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "shape_line_arrows.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "shape_line_arrows.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "shape_line_arrows.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "shape_polygon_dotted.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "shape_polygon_dotted.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "shape_polygon_dotted.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "shape_rect_rounded_gradient.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "shape_rect_rounded_gradient.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "shape_rect_rounded_gradient.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "shape_rotated_blend_mask.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "shape_rotated_blend_mask.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "shape_rotated_blend_mask.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "shape_text_overlap.photo": {
+  "width": 256,
+  "height": 192,
+  "borderPx": 0
+ },
+ "shape_text_overlap.chart": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
+ "shape_text_overlap.alpha": {
+  "width": 256,
+  "height": 256,
+  "borderPx": 0
+ },
  "sharpen-only.photo": {
   "width": 256,
   "height": 192,

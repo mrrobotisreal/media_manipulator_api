@@ -23,6 +23,11 @@ shapes, never opens a font and never sees the text. It fills those paths with sk
 (background, shadow, outline, fill), then composites it onto the image so far with the
 content blend modes (normal|multiply|screen|overlay), opacity and the layer's mask. A port
 of media-manipulator-ui/lib/photo/text/raster.ts, function for function.
+
+MM222 shape layers (design section 7): `kind: "shape"` stores a few params (rect, ellipse,
+line, polygon; fill solid or gradient; stroke solid, dashed or dotted; arrow heads) and this
+script COMPUTES the paths with the same rules as lib/photo/content/shapePath.ts (shape-paths.json
+holds both to 1e-6), then fills and strokes them with skia-python like a text layer.
 """
 import argparse
 import base64
@@ -822,7 +827,7 @@ _skia = None
 
 def skia_module():
     """skia-python (pip skia-python==144.1 in the photo venv). Imported lazily: a doc with no
-    text layer never needs it."""
+    content layer (text or shape) never needs it."""
     global _skia
     if _skia is None:
         import skia  # noqa: WPS433 (lazy on purpose)
@@ -1044,6 +1049,389 @@ def rasterize_text_layer(layer, W, H, path_cache):
     return x0, y0, rgba
 
 
+# --------------------------------------------------------------------------------------
+# Shape layers (MM222, design APERTURE_CONTENT_LAYERS.md section 7): a function-for-function port
+# of the UI's lib/photo/content/shapePath.ts (geometry, box-local pixels: centre origin, y down,
+# unrotated) and contentRaster.ts (draw list, region, raster). shape-paths.json holds both sides to
+# the same numbers within 1e-6 (selftest); the arithmetic is spelled out in the same order as the
+# TypeScript so the two land on the same floats.
+# --------------------------------------------------------------------------------------
+
+SHAPE_DASH_ON = 2  # dash centreline length, in stroke widths
+SHAPE_DASH_OFF = 3  # gap between dash centrelines, in stroke widths
+SHAPE_DOT_STEP = 2  # one filled dot every DOT_STEP widths
+SHAPE_ARROW_LENGTH = 4  # arrow head length, in stroke widths
+SHAPE_ARROW_HALF_WIDTH = 2.5  # arrow head half width, in stroke widths
+SHAPE_DASH_FLATTEN_TOLERANCE = 0.05  # px
+SHAPE_MAX_STEPS = 256
+SHAPE_PATH_TOLERANCE = 1e-6
+
+
+def _js_round(x):
+    """Math.round: half up (toward +infinity), unlike Python's round()."""
+    r = math.floor(x)
+    return r + 1 if x - r >= 0.5 else r
+
+
+def _len(dx, dy):
+    return math.sqrt(dx * dx + dy * dy)
+
+
+def ellipse_cmds(cx, cy, rx, ry):
+    """shapePath.ts ellipsePath: four cubics (KAPPA), starting at the right."""
+    kx = rx * KAPPA
+    ky = ry * KAPPA
+    return [
+        ("M", [cx + rx, cy]),
+        ("C", [cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry]),
+        ("C", [cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy]),
+        ("C", [cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry]),
+        ("C", [cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy]),
+        ("Z", []),
+    ]
+
+
+def _shape_local(p, bw, bh):
+    return [-bw / 2 + p["x"] * bw, -bh / 2 + p["y"] * bh]
+
+
+def shape_line_ends(params, bw, bh):
+    pts = params.get("points")
+    if not (pts and len(pts) == 2):
+        pts = [{"x": 0, "y": 0}, {"x": 1, "y": 1}]
+    return _shape_local(pts[0], bw, bh), _shape_local(pts[1], bw, bh)
+
+
+def shape_base_path(params, bw, bh):
+    """(cmds, closed): closed for rect, ellipse and polygon; the open centreline for a line."""
+    shape = params.get("shape", "rect")
+    if shape == "ellipse":
+        return ellipse_cmds(0, 0, bw / 2, bh / 2), True
+    if shape == "line":
+        a, b = shape_line_ends(params, bw, bh)
+        return [("M", a), ("L", b)], False
+    if shape == "polygon":
+        pts = [_shape_local(p, bw, bh) for p in (params.get("points") or [])]
+        if len(pts) < 3:
+            return [], True
+        cmds = [("M", pts[0])] + [("L", p) for p in pts[1:]] + [("Z", [])]
+        return cmds, True
+    return round_rect_cmds(-bw / 2, -bh / 2, bw, bh, (params.get("radius") or 0) * min(bw, bh)), True
+
+
+def _shape_steps(dev, tol):
+    if not (dev > tol):
+        return 1
+    return min(SHAPE_MAX_STEPS, math.ceil(math.sqrt(dev / tol)))
+
+
+def shape_flatten(cmds, closed, tol=SHAPE_DASH_FLATTEN_TOLERANCE):
+    """shapePath.ts flattenLocal: one M/L/C contour as a flat polyline; closed ends on its start."""
+    out = []
+    px = py = 0.0
+    for op, v in cmds:
+        if op in ("M", "L"):
+            px, py = v[0], v[1]
+            out += [px, py]
+        elif op == "C":
+            dev = 0.75 * max(_len(px - 2 * v[0] + v[2], py - 2 * v[1] + v[3]), _len(v[0] - 2 * v[2] + v[4], v[1] - 2 * v[3] + v[5]))
+            n = _shape_steps(dev, tol)
+            for k in range(1, n + 1):
+                t = k / n
+                u = 1 - t
+                a = u * u * u
+                b = 3 * u * u * t
+                cc = 3 * u * t * t
+                d = t * t * t
+                out += [a * px + b * v[0] + cc * v[2] + d * v[4], a * py + b * v[1] + cc * v[3] + d * v[5]]
+            px, py = v[4], v[5]
+    if closed and len(out) >= 2 and (out[-2] != out[0] or out[-1] != out[1]):
+        out += [out[0], out[1]]
+    return out
+
+
+def _shape_cumulative(pts):
+    cum = [0.0]
+    for i in range(2, len(pts), 2):
+        cum.append(cum[-1] + _len(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]))
+    return cum
+
+
+def _shape_point_at(pts, cum, s):
+    n = len(cum)
+    if s <= 0:
+        return [pts[0], pts[1]]
+    if s >= cum[n - 1]:
+        return [pts[(n - 1) * 2], pts[(n - 1) * 2 + 1]]
+    i = 1
+    while i < n - 1 and cum[i] < s:
+        i += 1
+    seg = cum[i] - cum[i - 1]
+    f = (s - cum[i - 1]) / seg if seg > 0 else 0
+    return [pts[(i - 1) * 2] + (pts[i * 2] - pts[(i - 1) * 2]) * f, pts[(i - 1) * 2 + 1] + (pts[i * 2 + 1] - pts[(i - 1) * 2 + 1]) * f]
+
+
+def _shape_piece(pts, cum, s0, s1):
+    out = [("M", _shape_point_at(pts, cum, s0))]
+    for i in range(1, len(cum) - 1):
+        if s0 < cum[i] < s1:
+            out.append(("L", [pts[i * 2], pts[i * 2 + 1]]))
+    out.append(("L", _shape_point_at(pts, cum, s1)))
+    return out
+
+
+def shape_dash_pieces(pts, closed, sw):
+    """shapePath.ts dashPieces: the pattern stretched to fit whole (closed: n periods; open: a dash at each end)."""
+    cum = _shape_cumulative(pts)
+    L = cum[-1]
+    on = SHAPE_DASH_ON * sw
+    off = SHAPE_DASH_OFF * sw
+    out = []
+    if not (L > 0):
+        return out
+    if closed:
+        n = max(1, _js_round(L / (on + off)))
+        k = L / (n * (on + off))
+        for i in range(n):
+            out += _shape_piece(pts, cum, i * (on + off) * k, (i * (on + off) + on) * k)
+        return out
+    if L <= on:
+        return _shape_piece(pts, cum, 0, L)
+    n = max(1, _js_round((L + off) / (on + off)))
+    k = L / (n * on + (n - 1) * off) if n > 1 else 1
+    on_k = on * k if n > 1 else L
+    for i in range(n):
+        s0 = i * (on + off) * k
+        out += _shape_piece(pts, cum, s0, min(L, s0 + on_k))
+    return out
+
+
+def shape_dot_centres(pts, closed, sw):
+    cum = _shape_cumulative(pts)
+    L = cum[-1]
+    step = SHAPE_DOT_STEP * sw
+    if not (L > 0):
+        return [[pts[0], pts[1]]]
+    n = max(1, _js_round(L / step))
+    count = n if closed else n + 1
+    return [_shape_point_at(pts, cum, (i * L) / n) for i in range(count)]
+
+
+def shape_arrow_head(tx, ty, ux, uy, sw):
+    hl = SHAPE_ARROW_LENGTH * sw
+    hw = SHAPE_ARROW_HALF_WIDTH * sw
+    bx = tx - ux * hl
+    by = ty - uy * hl
+    nx = -uy
+    ny = ux
+    return [("M", [tx, ty]), ("L", [bx + nx * hw, by + ny * hw]), ("L", [bx - nx * hw, by - ny * hw]), ("Z", [])]
+
+
+def shape_geometry(params, bw, bh, sw):
+    """shapePath.ts shapeGeometry: {outline (closed path or None), stroke (centrelines), marks (arrow heads, dots)}."""
+    base, closed = shape_base_path(params, bw, bh)
+    outline = base if closed and base else None
+    stroke, marks = [], []
+    if not (sw > 0) or not base:
+        return {"outline": outline, "stroke": stroke, "marks": marks}
+    centre = base
+    if params.get("shape", "rect") == "line":
+        (ax, ay), (bx, by) = shape_line_ends(params, bw, bh)
+        L = _len(bx - ax, by - ay)
+        arrow = params.get("arrow") or "none"
+        if L > 0 and arrow != "none":
+            ux = (bx - ax) / L
+            uy = (by - ay) / L
+            cut = min((SHAPE_ARROW_LENGTH * sw) / 2, L / 2)
+            marks += shape_arrow_head(bx, by, ux, uy, sw)
+            if arrow == "both":
+                marks += shape_arrow_head(ax, ay, -ux, -uy, sw)
+                ax += ux * cut
+                ay += uy * cut
+            bx -= ux * cut
+            by -= uy * cut
+        centre = [("M", [ax, ay]), ("L", [bx, by])]
+    dash = (params.get("stroke") or {}).get("dash") or "solid"
+    if dash == "solid":
+        stroke += centre
+    else:
+        pts = shape_flatten(centre, closed)
+        if dash == "dash":
+            stroke += shape_dash_pieces(pts, closed, sw)
+        else:
+            for cx, cy in shape_dot_centres(pts, closed, sw):
+                marks += ellipse_cmds(cx, cy, sw / 2, sw / 2)
+    return {"outline": outline, "stroke": stroke, "marks": marks}
+
+
+def shape_stroke_px(layer, H):
+    st = layer["params"].get("stroke")
+    return st["width"] * H if st and st["alpha"] > 0 and st["width"] > 0 else 0.0
+
+
+def shape_draw_list(layer, W, H):
+    """contentRaster.ts shapeDrawList: (fill, stroke, marks, stroke_r, gradient) as [(cmds, affine)] in
+    output pixels; gradient = (x0, y0, x1, y1) or None. None when nothing is visible."""
+    p = layer["params"]
+    box = layer["box"]
+    c, s = snapped_trig(box["rotate"])
+    B = (c, s, -s, c, box["x"] * W, box["y"] * H)
+    bw = box["w"] * W
+    bh = box["h"] * H
+    sw = shape_stroke_px(layer, H)
+    g = shape_geometry(p, bw, bh, sw)
+    fl = p.get("fill")
+    fill_visible = bool(fl) and (fl["alpha"] > 0 or (bool(fl.get("gradient")) and fl["gradient"]["alpha"] > 0))
+    fill = [(g["outline"], B)] if fill_visible and g["outline"] else []
+    stroke = [(g["stroke"], B)] if g["stroke"] else []
+    marks = [(g["marks"], B)] if g["marks"] else []
+    if not (fill or stroke or marks):
+        return None
+    gradient = None
+    if fill and fl.get("gradient"):
+        gr = fl["gradient"]
+        x0, y0 = _affine_apply(B, -bw / 2 + gr["from"]["x"] * bw, -bh / 2 + gr["from"]["y"] * bh)
+        x1, y1 = _affine_apply(B, -bw / 2 + gr["to"]["x"] * bw, -bh / 2 + gr["to"]["y"] * bh)
+        gradient = (x0, y0, x1, y1)
+    return fill, stroke, marks, sw / 2, gradient
+
+
+def shape_region(dl, W, H):
+    """contentRaster.ts shapeRegion: the integer pixel box the shape can touch, clipped to the image."""
+    fill, stroke, marks, stroke_r, _gradient = dl
+    x0 = y0 = math.inf
+    x1 = y1 = -math.inf
+    for items, pad in ((fill, 1), (stroke, stroke_r + 1), (marks, 1)):
+        for cmds, m in items:
+            for _op, v in cmds:
+                for k in range(0, len(v), 2):
+                    x, y = _affine_apply(m, v[k], v[k + 1])
+                    x0, y0 = min(x0, x - pad), min(y0, y - pad)
+                    x1, y1 = max(x1, x + pad), max(y1, y + pad)
+    if x0 == math.inf:
+        return None
+    rx0, ry0 = max(0, int(math.floor(x0))), max(0, int(math.floor(y0)))
+    rx1, ry1 = min(W, int(math.ceil(x1))), min(H, int(math.ceil(y1)))
+    if rx1 <= rx0 or ry1 <= ry0:
+        return None
+    return rx0, ry0, rx1 - rx0, ry1 - ry0
+
+
+def rasterize_shape_layer(layer, W, H):
+    """contentRaster.ts rasterizeShapeLayer: (x0, y0, premultiplied RGBA float (h, w, 4)) or None.
+    The fill (solid, or a gradient whose colour AND alpha interpolate unpremultiplied at pixel
+    centres, clamped past both ends), then the line (stroke round joins/caps united with the marks,
+    1 - (1 - a)(1 - b)) once over it in the stroke colour."""
+    dl = shape_draw_list(layer, W, H)
+    if dl is None:
+        return None
+    reg = shape_region(dl, W, H)
+    if reg is None:
+        return None
+    fill, stroke, marks, stroke_r, gradient = dl
+    x0, y0, w, h = reg
+    p = layer["params"]
+    fill_c = _coverage(_skia_path(fill, x0, y0), w, h) if fill else None
+    line = _coverage(_skia_path(stroke, x0, y0), w, h, stroke_r) if stroke and stroke_r > 0 else None
+    if marks:
+        mc = _coverage(_skia_path(marks, x0, y0), w, h)
+        line = mc if line is None else line + mc - line * mc
+    rgba = np.zeros((h, w, 4), dtype=np.float64)
+
+    def put(a, col):
+        k = 1 - a
+        rgba[..., :3] = col * a[..., None] + rgba[..., :3] * k[..., None]
+        rgba[..., 3] = a + rgba[..., 3] * k
+
+    fl = p.get("fill")
+    if fl and fill_c is not None:
+        c0, a0 = hex_to_rgb(fl["color"]), fl["alpha"]
+        gr = fl.get("gradient")
+        if gr and gradient is not None:
+            c1, a1 = hex_to_rgb(gr["color"]), gr["alpha"]
+            gx0, gy0, gx1, gy1 = gradient
+            dx, dy = gx1 - gx0, gy1 - gy0
+            l2 = dx * dx + dy * dy
+            if l2 > 1e-12:
+                px = (x0 + np.arange(w, dtype=np.float64) + 0.5)[None, :]
+                py = (y0 + np.arange(h, dtype=np.float64) + 0.5)[:, None]
+                t = np.clip(((px - gx0) * dx + (py - gy0) * dy) / l2, 0.0, 1.0)
+            else:
+                t = np.zeros((h, w))
+            col = c0 + (c1 - c0) * t[..., None]
+            put((a0 + (a1 - a0) * t) * fill_c, col)
+        else:
+            put(a0 * fill_c, c0)
+    st = p.get("stroke")
+    if st and line is not None:
+        put(st["alpha"] * line, hex_to_rgb(st["color"]))
+    return x0, y0, rgba
+
+
+def rasterize_content_layer(layer, W, H, path_cache):
+    """contentRaster.ts rasterizeContentLayer: any content layer's premultiplied raster, or None."""
+    if layer.get("kind") == "shape":
+        return rasterize_shape_layer(layer, W, H)
+    return rasterize_text_layer(layer, W, H, path_cache)
+
+
+def content_layer_region(layer, W, H, path_cache):
+    """contentRaster.ts contentLayerRegion: the bounds the `text` tolerance class is measured over."""
+    if layer.get("kind") == "shape":
+        dl = shape_draw_list(layer, W, H)
+        return shape_region(dl, W, H) if dl is not None else None
+    dl = text_draw_list(layer, W, H, path_cache)
+    return text_region(*dl, W, H) if dl is not None else None
+
+
+def _geometry_mismatch(want, got):
+    """The largest coordinate difference between two geometries, or None when their structure differs."""
+    if (want is None) != (got is None):
+        return None
+    if want is None:
+        return 0.0
+    if len(want) != len(got):
+        return None
+    worst = 0.0
+    for w_cmd, (op, v) in zip(want, got):
+        if w_cmd["op"] != op or len(w_cmd["v"]) != len(v):
+            return None
+        for a, b in zip(w_cmd["v"], v):
+            worst = max(worst, abs(a - b))
+    return worst
+
+
+def selftest_shape_paths(root):
+    """shape-paths.json (UI `npm run photo:goldens`): recompute every case; each number within 1e-6.
+    Returns the number of failures (a missing file fails when shape goldens are present)."""
+    path = os.path.join(root, "shape-paths.json")
+    if not os.path.isfile(path):
+        has_shapes = any(n.startswith("shape_") for n in os.listdir(os.path.join(root, "goldens"))) if os.path.isdir(os.path.join(root, "goldens")) else False
+        if has_shapes:
+            print("FAIL %-48s missing (copy internal/photo/testdata/shape-paths.json next to goldens/)" % "shape-paths.json")
+            return 1
+        return 0
+    with open(path, "r", encoding="utf-8") as fh:
+        cases = json.load(fh)
+    fails = 0
+    for case in cases:
+        got = shape_geometry(case["params"], case["bw"], case["bh"], case["sw"])
+        worst = 0.0
+        ok = True
+        for part in ("outline", "stroke", "marks"):
+            d = _geometry_mismatch(case["geometry"][part], got[part])
+            if d is None:
+                ok = False
+                break
+            worst = max(worst, d)
+        ok = ok and worst <= SHAPE_PATH_TOLERANCE
+        if not ok:
+            fails += 1
+        print("%s %-48s max %s (tol %g)" % ("PASS" if ok else "FAIL", "path " + case["name"], ("%.2e" % worst) if ok or worst else "structure differs", SHAPE_PATH_TOLERANCE))
+    print("shape paths: %d cases, %d failed" % (len(cases), fails))
+    return fails
+
+
 def content_blend(mode, cb, cs):
     if mode == "multiply":
         return cb * cs
@@ -1058,7 +1446,7 @@ def composite_content(c, alpha, layer, mval, path_cache):
     """raster.ts compositeContentPixel over the layer's region: W3C blend where the backdrop is
     opaque, the source colour where it is not, then source-over; k = opacity x mask."""
     H, W = c.shape[:2]
-    ras = rasterize_text_layer(layer, W, H, path_cache)
+    ras = rasterize_content_layer(layer, W, H, path_cache)
     if ras is None:
         return c, alpha
     x0, y0, rgba = ras
@@ -1164,7 +1552,7 @@ def run_layers(doc, c, mctx, alpha=None, space=None):
                 if key not in raster:
                     raster[key] = mask_value(mask, src, mctx, space)
                 mval = raster[key]
-            if layer["kind"] == "text":
+            if layer["kind"] in ("text", "shape"):
                 c, alpha = composite_content(c, alpha, layer, mval, path_cache)
             c = np.ascontiguousarray(c)
             progress(0.2 + 0.7 * (i + 1) / n)
@@ -1426,21 +1814,20 @@ def tolerance(doc, manifest_border=None):
 
 # MM221 tolerance class `text` (design 6.5): glyph edges are anti-aliased by two different path
 # fillers (the TypeScript reference and Skia); positions are identical by construction. Measured
-# over the content layers' bounds, alpha included.
+# over the content layers' bounds, alpha included. MM222 shape layers use the same class (their
+# paths are held equal separately by shape-paths.json).
 TEXT_TOLERANCE = (0.5, 8.0, 64.0)
 
 
-def text_bounds_mask(doc, H, W):
-    """Union of every text layer's region (raster.ts layerRegion), or None when the doc has none."""
+def content_bounds_mask(doc, H, W):
+    """Union of every content layer's region (contentRaster.ts contentLayerRegion: text and, MM222,
+    shapes), or None when the doc has none."""
     m = None
     cache = {}
     for layer in doc["layers"]:
-        if layer.get("kind") != "text" or not layer.get("enabled", True):
+        if layer.get("kind") not in ("text", "shape") or not layer.get("enabled", True):
             continue
-        dl = text_draw_list(layer, W, H, cache)
-        if dl is None:
-            continue
-        reg = text_region(*dl, W, H)
+        reg = content_layer_region(layer, W, H, cache)
         if reg is None:
             continue
         x0, y0, w, h = reg
@@ -1496,9 +1883,9 @@ def selftest(goldens_dir):
         mean_t, p99_t, max_t, border = tolerance(doc, entry["borderPx"] if entry else None)
         diff = np.abs(got_rgb.astype(np.int16) - gold_rgb.astype(np.int16))
         a_diff = np.abs(got_a.astype(np.int16) - gold_a.astype(np.int16))
-        tb = text_bounds_mask(doc, *got_rgb.shape[:2])
+        tb = content_bounds_mask(doc, *got_rgb.shape[:2])
         if tb is not None:
-            # Outside every text layer's bounds the doc's own class applies; inside, class `text`,
+            # Outside every content layer's bounds the doc's own class applies; inside, class `text`,
             # on the colour premultiplied by alpha (what is visible: a glyph edge over a transparent
             # pixel has no colour to speak of) and on the alpha itself.
             outside = diff[~tb]
@@ -1511,7 +1898,7 @@ def selftest(goldens_dir):
             mean_t, p99_t, max_t = TEXT_TOLERANCE
             ok = o_ok and mean <= mean_t and p99 <= p99_t and mx <= max_t and amax <= 1.0
             if not o_ok:
-                print("     %-48s outside the text bounds exceeds the doc tolerance" % stem)
+                print("     %-48s outside the content bounds exceeds the doc tolerance" % stem)
         else:
             if border:
                 diff = diff[border:-border, border:-border]
@@ -1523,6 +1910,7 @@ def selftest(goldens_dir):
             fails += 1
         print("%s %-48s mean %.3f p99 %.1f max %.0f alphaMax %.0f (tol mean %.1f p99 %.0f max %.0f)" % (
             "PASS" if ok else "FAIL", stem, mean, p99, mx, amax, mean_t, p99_t, max_t))
+    fails += selftest_shape_paths(root)
     print("selftest: %d goldens, %d failed" % (count, fails))
     return 1 if fails or count == 0 else 0
 

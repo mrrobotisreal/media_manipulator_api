@@ -1,0 +1,153 @@
+{
+ "version": 1,
+ "source": {
+  "width": 4000,
+  "height": 3000
+ },
+ "layers": [
+  {
+   "id": "grade",
+   "type": "exposure",
+   "params": {
+    "ev": 0.3
+   }
+  },
+  {
+   "id": "badge",
+   "kind": "shape",
+   "name": "Badge",
+   "box": {
+    "x": 0.8,
+    "y": 0.2,
+    "w": 0.3,
+    "h": 9,
+    "rotate": -200
+   },
+   "params": {
+    "shape": "rect",
+    "radius": 0.9,
+    "fill": {
+     "color": "#FF8800",
+     "alpha": 1.5,
+     "gradient": {
+      "color": "#220044",
+      "from": {
+       "x": 0
+      },
+      "to": {
+       "x": 3,
+       "y": -2
+      }
+     }
+    },
+    "stroke": {
+     "color": "#FFFFFF",
+     "width": 0.2,
+     "dash": "dash"
+    },
+    "futureShapeParam": true
+   }
+  },
+  {
+   "id": "ring",
+   "kind": "shape",
+   "blend": "screen",
+   "opacity": 0.7,
+   "params": {
+    "shape": "ellipse",
+    "stroke": {
+     "dash": "dot"
+    }
+   }
+  },
+  {
+   "id": "pointer",
+   "kind": "shape",
+   "box": {
+    "x": 0.4,
+    "y": 0.6,
+    "w": 0.25,
+    "h": 0.1
+   },
+   "params": {
+    "shape": "line",
+    "arrow": "both",
+    "points": [
+     {
+      "x": -0.5,
+      "y": 0.2
+     },
+     {
+      "x": 1.5,
+      "y": 0.8
+     }
+    ],
+    "stroke": {
+     "color": "#00ff00",
+     "alpha": 0.8,
+     "width": 0.006
+    }
+   }
+  },
+  {
+   "id": "star",
+   "kind": "shape",
+   "lock": true,
+   "params": {
+    "shape": "polygon",
+    "points": [
+     {
+      "x": 0.5,
+      "y": 0
+     },
+     {
+      "x": 0.62,
+      "y": 0.38
+     },
+     {
+      "x": 1,
+      "y": 0.38
+     },
+     {
+      "x": 0.69,
+      "y": 0.62
+     },
+     {
+      "x": 0.81,
+      "y": 1
+     },
+     {
+      "x": 0.5,
+      "y": 0.76
+     },
+     {
+      "x": 0.19,
+      "y": 1
+     },
+     {
+      "x": 0.31,
+      "y": 0.62
+     },
+     {
+      "x": 0,
+      "y": 0.38
+     },
+     {
+      "x": 0.38,
+      "y": 0.38
+     }
+    ],
+    "fill": {
+     "color": "#ffd700",
+     "alpha": 0.9
+    },
+    "futureLayerParam": "kept"
+   },
+   "futureLayerKey": 1
+  },
+  {
+   "id": "plain",
+   "kind": "shape"
+  }
+ ]
+}
