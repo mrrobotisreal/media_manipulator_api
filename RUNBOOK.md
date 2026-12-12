@@ -569,6 +569,8 @@ idempotent and the over-limit 429 is never refunded. The `X-MM-Quota-*` headers
 on a refused response were written before the refund and overstate usage by
 one; the UI discards them on non-2xx and re-reads `/api/account/usage`.
 
+**Restart refunds (MM237).** A job running when the API stops (deploy, `systemctl restart`, crash) gets its units back exactly once: they are held in `mm_quota_holds` (migration `20261211001`) from the moment the job takes its charge, the SIGTERM drain fails each running job with `errorCode: interrupted_by_restart` and refunds it, and the next start's sweep (log line `quota holds: restart sweep jobs_failed=… units_refunded=…`) refunds whatever the drain could not reach and marks those `mm_conversion_jobs` rows failed. A refund deletes the hold in the same statement, so nothing is refunded twice; a completed job's hold is released. `GET /api/job/:id` and its SSE stream answer such a job from Postgres (owner only) with that code instead of 404. Without the migration: boot warning `mm_quota_holds is missing`, old behaviour. Check: `SELECT count(*) FROM mm_quota_holds;` is about the number of jobs running now.
+
 #### Everyday and AI allowances (MM90)
 
 Two **separate** daily counters, both rolling over at UTC midnight. A request
@@ -2472,7 +2474,7 @@ sequenceDiagram
 | SSE never delivers an event but polling works | nginx/ALB buffering `text/event-stream`. | The handler already sets `X-Accel-Buffering: no`; confirm your proxy honors it (nginx `proxy_buffering off;`). |
 | SSE delivers the initial snapshot then nothing | The subscriber channel filled up. Slow consumer. | UI should be fast; check for blocking work in the SSE consumer. |
 | SSE closes after 60s repeatedly | Proxy idle timeout < 25s keepalive. | Bump the proxy's `proxy_read_timeout` to ≥ 60s. |
-| `Job not found` (404) | The job ID doesn't exist (or the process restarted and lost the in-memory map). | `JobManager` is in-memory only — restart loses state. |
+| `Job not found` (404) | The job ID doesn't exist, or it finished in an earlier process (a restart cut it off and its row says failed: then the answer is a failed snapshot with `errorCode: interrupted_by_restart`, MM237; a completed one is downloaded through `/api/download/:jobId`). | `JobManager` is in-memory only. |
 
 ---
 
@@ -3219,8 +3221,10 @@ ask the user to remux to mp4/mkv first.
 
 **Cause:** `JobManager` is in-memory only. Restarts wipe everything.
 
-**Fix:** Nothing to recover; the user has to re-run. If durability matters
-later, the migration path is to back `JobManager` with Redis or BoltDB.
+**Fix:** Nothing to recover; the user has to re-run. Since MM237 a job cut off
+by the restart is failed and refunded (section 4.11, "Restart refunds"), and its
+status poll answers `failed` with `errorCode: interrupted_by_restart`, so the
+user sees why and has not paid for it.
 
 ### 10.10 ImageMagick rejects PDF / SVG conversion
 
