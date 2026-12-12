@@ -29,6 +29,9 @@ func TestErrorType(t *testing.T) {
 		{"voice engine down", "The voice engine is unavailable right now. Your operation was not counted; try again shortly.", ErrorTypeUpstream},
 		{"voice engine slow", "The voice engine took too long. Your operation was not counted; try a shorter text.", ErrorTypeTimeout},
 		{"uncategorised tool failure", "convert: delegate failed at line 12", ErrorTypeToolFailure},
+		// MM237: the API stopped the job because it was restarting.
+		{"interrupted by restart", "The server restarted while this job was running, so it stopped. It did not count against your daily allowance. Please run it again.", ErrorTypeCancelled},
+		{"interrupted, no refund", "The server restarted while this job was running, so it stopped. Please run it again.", ErrorTypeCancelled},
 	}
 
 	for _, tc := range tests {

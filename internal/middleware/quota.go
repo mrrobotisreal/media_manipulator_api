@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 	"github.com/mrrobotisreal/media_manipulator_api/internal/analyticsemit"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/models"
+	"github.com/mrrobotisreal/media_manipulator_api/internal/telemetry"
 	"github.com/mrrobotisreal/media_manipulator_api/internal/tiers"
 )
 
@@ -63,7 +65,15 @@ type QuotaCharge struct {
 	logger *slog.Logger
 	// refunded makes Refund idempotent: the handler's 4xx path and a later
 	// pipeline failure can both try, and only the first gives the unit back.
+	// Written under mu (MM237), read lock-free.
 	refunded atomic.Bool
+	// durable (MM237) replaces the direct decrement once the job that carries
+	// this unit holds it in Postgres (mm_quota_holds): giving the unit back
+	// then deletes that hold in the same statement, so a refund after an API
+	// restart (the boot sweep) and a refund in this process can never both
+	// happen. Nil = the pre-MM237 in-memory refund. Guarded by mu.
+	durable func(reason string) bool
+	mu      sync.Mutex
 }
 
 // Refund returns the unit to the ledger. Safe to call more than once, from any
@@ -71,8 +81,19 @@ type QuotaCharge struct {
 // pipeline failure path): it carries its own store reference and uses a fresh
 // context. Returns true when this call performed the refund.
 func (q *QuotaCharge) Refund(reason string) bool {
-	if q == nil || q.store == nil || !q.refunded.CompareAndSwap(false, true) {
+	if q == nil {
 		return false
+	}
+	q.mu.Lock()
+	durable := q.durable
+	if q.refunded.Load() || (durable == nil && q.store == nil) {
+		q.mu.Unlock()
+		return false
+	}
+	q.refunded.Store(true)
+	q.mu.Unlock()
+	if durable != nil {
+		return durable(reason)
 	}
 	logger := q.logger
 	if logger == nil {
@@ -88,6 +109,33 @@ func (q *QuotaCharge) Refund(reason string) bool {
 			"metric", q.Metric, "subject_kind", string(q.SubjectKind), "reason", reason, "error", err.Error())
 		return false
 	}
+	return true
+}
+
+// QuotaHolds describes this unit for its job's durable hold (MM237); nil once
+// it has been refunded.
+func (q *QuotaCharge) QuotaHolds() []telemetry.QuotaHold {
+	if q == nil || q.refunded.Load() {
+		return nil
+	}
+	return []telemetry.QuotaHold{{SubjectKind: q.SubjectKind, SubjectKey: q.SubjectKey, Metric: q.Metric, Day: q.Day, Units: 1}}
+}
+
+// HoldDurably routes every later Refund through refund, the job's Postgres
+// hold (MM237). It returns false, and changes nothing, when the unit was
+// already given back (the hold just written must then be released, not
+// refunded). Nil goes back to the direct decrement: a completed job's hold is
+// released and its unit behaves as before MM237.
+func (q *QuotaCharge) HoldDurably(refund func(reason string) bool) bool {
+	if q == nil {
+		return false
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if refund != nil && q.refunded.Load() {
+		return false
+	}
+	q.durable = refund
 	return true
 }
 
@@ -357,6 +405,46 @@ func (qs QuotaCharges) Refund(reason string) bool {
 		}
 	}
 	return refunded
+}
+
+// QuotaHolds sums the unrefunded units per (subject, metric, UTC day): an
+// MM236 long restoration charged 4 AI jobs is one hold of 4 units.
+func (qs QuotaCharges) QuotaHolds() []telemetry.QuotaHold {
+	var out []telemetry.QuotaHold
+	for _, q := range qs {
+		for _, h := range q.QuotaHolds() {
+			merged := false
+			for i := range out {
+				o := &out[i]
+				if o.SubjectKind == h.SubjectKind && o.SubjectKey == h.SubjectKey && o.Metric == h.Metric &&
+					o.Day.UTC().Format("2006-01-02") == h.Day.UTC().Format("2006-01-02") {
+					o.Units += h.Units
+					merged = true
+					break
+				}
+			}
+			if !merged {
+				out = append(out, h)
+			}
+		}
+	}
+	return out
+}
+
+// HoldDurably routes every unit's later Refund through refund (MM237). The
+// first unit refunded gives the whole hold back; the others then find nothing.
+// False when any unit was already given back: every unit then stays on the
+// direct decrement and the caller releases the hold.
+func (qs QuotaCharges) HoldDurably(refund func(reason string) bool) bool {
+	for i, q := range qs {
+		if !q.HoldDurably(refund) {
+			for _, done := range qs[:i] {
+				done.HoldDurably(nil)
+			}
+			return false
+		}
+	}
+	return true
 }
 
 // QuotaChargesOf returns the units SpendDeferredQuotaAll counted on this

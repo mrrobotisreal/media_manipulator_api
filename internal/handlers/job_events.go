@@ -35,6 +35,16 @@ func (h *ConversionHandler) StreamJobEvents(c *gin.Context) {
 	}
 	job, err := h.jobManager.GetJob(jobID)
 	if err != nil {
+		// MM237: a job a restart cut off ends the stream with its terminal
+		// failed snapshot, as a live job's stream would.
+		if rec, ok := h.recordedJobStatus(c, jobID, true); ok {
+			c.Header("Content-Type", "text/event-stream")
+			c.Header("Cache-Control", "no-cache")
+			c.Header("X-Accel-Buffering", "no")
+			_ = writeSSEEvent(c.Writer, "update", rec)
+			c.Writer.Flush()
+			return
+		}
 		c.JSON(http.StatusNotFound, gin.H{"error": "Job not found"})
 		return
 	}

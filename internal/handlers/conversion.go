@@ -343,6 +343,11 @@ func (h *ConversionHandler) GetJobStatus(c *gin.Context) {
 	}
 	job, err := h.jobManager.GetJob(jobID)
 	if err != nil {
+		// MM237: a job a restart cut off is failed in its durable record.
+		if rec, ok := h.recordedJobStatus(c, jobID, true); ok {
+			c.JSON(http.StatusOK, rec)
+			return
+		}
 		c.JSON(http.StatusNotFound, gin.H{"error": "Job not found"})
 		return
 	}

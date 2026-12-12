@@ -14,6 +14,28 @@ const (
 	StatusFailed     JobStatus = "failed"
 )
 
+// MM237: a job the API was running when it restarted (a deploy, a crash). The
+// SIGTERM drain or the next start marks it failed with this code and gives
+// back every allowance unit it spent, exactly once (mm_quota_holds).
+const (
+	ErrorCodeInterruptedByRestart = "interrupted_by_restart"
+	// InterruptedByRestartMessage is the English `error` that goes with the
+	// code, for clients that predate it; clients translate the code.
+	InterruptedByRestartMessage = "The server restarted while this job was running, so it stopped. It did not count against your daily allowance. Please run it again."
+)
+
+// InterruptedNoRefundMessage is what the boot sweep writes on a job row left
+// unfinished whose units it cannot give back (a job from before MM237, or one
+// whose hold could not be written). It carries no code: it promises nothing.
+const InterruptedNoRefundMessage = "The server restarted while this job was running, so it stopped. Please run it again."
+
+// IsInterruptedByRestart reports whether a stored error message is MM237's
+// refunded interruption (the one that carries ErrorCodeInterruptedByRestart).
+func IsInterruptedByRestart(errorMessage string) bool {
+	m := strings.TrimSpace(errorMessage)
+	return m == InterruptedByRestartMessage || m == ErrorCodeInterruptedByRestart
+}
+
 type FileType string
 
 const (
@@ -25,11 +47,15 @@ const (
 )
 
 type ConversionJob struct {
-	ID             string                 `json:"id"`
-	Status         JobStatus              `json:"status"`
-	Progress       int                    `json:"progress,omitempty"`
-	ResultURL      string                 `json:"resultUrl,omitempty"`
-	Error          string                 `json:"error,omitempty"`
+	ID        string    `json:"id"`
+	Status    JobStatus `json:"status"`
+	Progress  int       `json:"progress,omitempty"`
+	ResultURL string    `json:"resultUrl,omitempty"`
+	Error     string    `json:"error,omitempty"`
+	// ErrorCode is a stable code for a failure clients translate themselves
+	// (MM237: "interrupted_by_restart"). Error keeps an English sentence for
+	// clients that predate the code. Empty, and so omitted, otherwise.
+	ErrorCode      string                 `json:"errorCode,omitempty"`
 	OriginalFile   OriginalFileInfo       `json:"originalFile"`
 	Options        map[string]interface{} `json:"options"`
 	CreatedAt      time.Time              `json:"createdAt"`

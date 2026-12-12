@@ -128,6 +128,13 @@ type JobManager struct {
 	// by emitMu.
 	quotaByJob map[string]QuotaRefunder
 
+	// MM237: the durable copy of quotaByJob (mm_quota_holds), so a job cut off
+	// by a restart still gives its units back (the boot sweep). heldJobs is
+	// the jobs whose hold this process wrote and has not released or refunded
+	// yet. Both guarded by emitMu; holds is set once at boot.
+	holds    QuotaHoldStore
+	heldJobs map[string]struct{}
+
 	// gpuPriorityByJob is the GPU queue priority the creating request earned
 	// (Premium for paid tiers), read by pipelines that only get a job id (the
 	// upload AI tools, caption translation; MM94). Same lifetime as
@@ -169,6 +176,7 @@ func NewJobManager() *JobManager {
 		emitOwners:       make(map[string]jobEmitContext),
 		ownerByJob:       make(map[string]JobOwner),
 		quotaByJob:       make(map[string]QuotaRefunder),
+		heldJobs:         make(map[string]struct{}),
 		gpuPriorityByJob: make(map[string]int),
 		lastPoll:         make(map[string]time.Time),
 		notified:         make(map[string]struct{}),
@@ -375,6 +383,7 @@ func (jm *JobManager) SetJobQuotaCharge(jobID string, charge QuotaRefunder) {
 	}
 	jm.quotaByJob[jobID] = charge
 	jm.emitMu.Unlock()
+	jm.holdQuotaDurably(jobID, charge)
 }
 
 // refundQuota gives a failed job's allowance unit back, once. The entry is
@@ -744,6 +753,12 @@ func (jm *JobManager) UpdateJobStatus(jobID string, status models.JobStatus) err
 		jm.mu.Unlock()
 		return fmt.Errorf("job not found")
 	}
+	if job.ErrorCode == models.ErrorCodeInterruptedByRestart {
+		// MM237: interrupted at shutdown and already refunded. The pipeline
+		// still running in this process's last seconds cannot revive it.
+		jm.mu.Unlock()
+		return nil
+	}
 	job.Status = status
 	if status == models.StatusCompleted || status == models.StatusFailed {
 		now := time.Now().UTC()
@@ -756,6 +771,10 @@ func (jm *JobManager) UpdateJobStatus(jobID string, status models.JobStatus) err
 	if status == models.StatusFailed {
 		// Nothing was delivered: the unit this job's request spent comes back.
 		jm.refundQuota(jobID, "job_failed")
+	}
+	if status == models.StatusCompleted {
+		// Delivered: the units stay counted and the durable hold goes (MM237).
+		jm.releaseQuotaHold(jobID)
 	}
 	jm.notifySubscribers(jobID)
 	jm.recordTransition(jobID)
@@ -998,13 +1017,28 @@ func (jm *JobManager) SetResultMime(jobID, mime string) error {
 }
 
 func (jm *JobManager) UpdateJobError(jobID string, errorMsg string) error {
+	return jm.updateJobError(jobID, errorMsg, "", "job_failed")
+}
+
+func (jm *JobManager) updateJobError(jobID, errorMsg, code, reason string) error {
 	jm.mu.Lock()
 	job, exists := jm.jobs[jobID]
 	if !exists {
 		jm.mu.Unlock()
 		return fmt.Errorf("job not found")
 	}
+	if job.ErrorCode == models.ErrorCodeInterruptedByRestart {
+		jm.mu.Unlock()
+		return nil
+	}
+	if code == models.ErrorCodeInterruptedByRestart &&
+		(job.Status == models.StatusCompleted || job.Status == models.StatusFailed) {
+		// The drain raced the job's own end; that end stands.
+		jm.mu.Unlock()
+		return nil
+	}
 	job.Error = errorMsg
+	job.ErrorCode = code
 	job.Status = models.StatusFailed
 	now := time.Now().UTC()
 	job.CompletedAt = &now
@@ -1012,7 +1046,7 @@ func (jm *JobManager) UpdateJobError(jobID string, errorMsg string) error {
 	// A failed job never counts against the day's allowance, whatever the
 	// reason: an over-limit source refused by the handler, an ffmpeg error, a
 	// model that would not load. The unit its request spent comes back.
-	jm.refundQuota(jobID, "job_failed")
+	jm.refundQuota(jobID, reason)
 	jm.notifySubscribers(jobID)
 	jm.recordTransition(jobID)
 	return nil
@@ -1093,6 +1127,11 @@ func (jm *JobManager) CleanupOldJobs(maxAge time.Duration) {
 	for jobID := range jm.quotaByJob {
 		if _, ok := live[jobID]; !ok {
 			delete(jm.quotaByJob, jobID)
+		}
+	}
+	for jobID := range jm.heldJobs {
+		if _, ok := live[jobID]; !ok {
+			delete(jm.heldJobs, jobID)
 		}
 	}
 	for jobID := range jm.gpuPriorityByJob {

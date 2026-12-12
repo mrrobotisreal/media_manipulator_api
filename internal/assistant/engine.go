@@ -601,6 +601,11 @@ func (r *run) exec(prep *Prepared) {
 		out := r.pump(req, res)
 		switch out.kind {
 		case pumpGone:
+			if out.shutdown && !r.content {
+				// MM237: the API is restarting and nothing reached the user;
+				// the turn it charged comes back.
+				r.refund("assistant_interrupted_by_restart")
+			}
 			r.finish("interrupted", "")
 			return
 		case pumpError:
@@ -772,11 +777,13 @@ const (
 )
 
 type pumpResult struct {
-	kind  pumpKind
-	text  string
-	calls []ToolCall
-	state json.RawMessage
-	err   error
+	kind pumpKind
+	// shutdown: pumpGone because the API is shutting down (MM237).
+	shutdown bool
+	text     string
+	calls    []ToolCall
+	state    json.RawMessage
+	err      error
 }
 
 // pump drains one upstream call, forwarding deltas, and settles its spend
@@ -842,7 +849,7 @@ func (r *run) pump(req Request, res *Reservation) pumpResult {
 		case <-r.ctx.Done():
 			return pumpResult{kind: pumpGone}
 		case <-e.Shutdown:
-			return pumpResult{kind: pumpGone}
+			return pumpResult{kind: pumpGone, shutdown: true}
 		case <-tick.C:
 			if r.em.Ping() != nil {
 				return pumpResult{kind: pumpGone}
