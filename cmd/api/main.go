@@ -169,6 +169,9 @@ func main() {
 	jobManager.SetAnalyticsEmitter(analyticsEmitter)
 	// AA09: mm_conversion_jobs_total{family,status}, once per finished job.
 	jobManager.SetOutcomeCounter(metricsReg)
+	// MM237: jobs cut off by the last restart give their allowance back, and
+	// this process holds every job's units in Postgres so the next one can.
+	startQuotaHolds(ctx, store, jobManager, logging)
 	converter := services.NewConverter(cfg)
 	inspector := services.NewMediaInspector(cfg.CommandTimeout)
 	// MM07: log (never fatal) whether the metadata inspector's tools exist.
@@ -516,6 +519,14 @@ func main() {
 	}
 	if adminServer != nil {
 		_ = adminServer.Shutdown(shutdownCtx)
+	}
+	// MM237: no request is in flight any more, so no job can start. Every job
+	// still running fails now, with its allowance given back and the failure
+	// written to mm_conversion_jobs, before the in-memory job map goes with the
+	// process (the next start's sweep covers anything this cannot reach). It
+	// runs before the analytics flush so the server_job_failed events go too.
+	if n := jobManager.InterruptRunning(5 * time.Second); n > 0 {
+		logging.Info("shutdown: interrupted running jobs; their allowance was given back", "jobs", n)
 	}
 	// Best-effort flush of queued analytics events, AFTER the HTTP server has
 	// stopped accepting requests so nothing new is being queued. Bounded at 5s: a

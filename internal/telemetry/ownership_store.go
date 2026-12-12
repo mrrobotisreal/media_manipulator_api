@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -25,8 +26,13 @@ type JobRecord struct {
 	Mode           string
 	TargetFormat   string
 	ResultFileName string
-	UserIDs        []string
-	Sessions       []string
+	// ErrorMessage, CreatedAt and CompletedAt let GET /api/job/:id answer for a
+	// job that failed in a previous process (MM237: interrupted_by_restart).
+	ErrorMessage string
+	CreatedAt    time.Time
+	CompletedAt  *time.Time
+	UserIDs      []string
+	Sessions     []string
 	// AnyLedger is true when the job has retention-ledger rows; AnyLive when at
 	// least one is undeleted and unexpired. A job with ledger rows and none live
 	// has been deleted or swept: its results are no longer ours to serve.
@@ -56,7 +62,8 @@ func (r JobRecord) HasSession(id string) bool {
 
 const jobRecordRowQuery = `
 SELECT status, coalesce(tool, ''), coalesce(mode, ''), coalesce(target_format, ''),
-       coalesce(result_file_name, ''), coalesce(user_id::text, ''), coalesce(session_id::text, '')
+       coalesce(result_file_name, ''), coalesce(user_id::text, ''), coalesce(session_id::text, ''),
+       coalesce(error_message, ''), created_at, completed_at
 FROM mm_conversion_jobs WHERE job_id = $1::uuid`
 
 const jobRecordLedgerQuery = `
@@ -79,7 +86,7 @@ func (s *Store) JobRecord(ctx context.Context, jobID string) (JobRecord, error) 
 
 	var userID, sessionID string
 	err := s.Pool.QueryRow(ctx, jobRecordRowQuery, jobID).Scan(&rec.Status, &rec.Tool, &rec.Mode,
-		&rec.TargetFormat, &rec.ResultFileName, &userID, &sessionID)
+		&rec.TargetFormat, &rec.ResultFileName, &userID, &sessionID, &rec.ErrorMessage, &rec.CreatedAt, &rec.CompletedAt)
 	switch {
 	case err == nil:
 		rec.Found = true

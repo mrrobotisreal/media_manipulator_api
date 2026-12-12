@@ -45,7 +45,9 @@ func ErrorType(msg string) string {
 		// signal: killed lands here rather than under OOM: our own command timeout
 		// kills subprocesses that way, and a timeout is the far more common cause.
 		return ErrorTypeTimeout
-	case containsAny(m, "context canceled", "context cancelled", "cancelled", "canceled"):
+	case containsAny(m, "context canceled", "context cancelled", "cancelled", "canceled",
+		// MM237: a job the API stopped because it was restarting.
+		"server restarted", "interrupted_by_restart"):
 		return ErrorTypeCancelled
 	case containsAny(m, "out of memory", "cannot allocate memory", "oom", "std::bad_alloc"):
 		return ErrorTypeOOM
